@@ -1,0 +1,395 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+import BroadcastModal from "@/components/BroadcastModal";
+import ChatIcon from "@/components/ChatIcon";
+import type { ConversationWithLastMessage, Message } from "@/lib/types";
+import "./whatsapp.css";
+
+type ChatFilter = "all" | "agent" | "human";
+
+function formatTime(date: string) {
+  return new Date(date).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatConversationTime(date: string) {
+  const value = new Date(date);
+  const today = new Date();
+  if (value.toDateString() === today.toDateString()) return formatTime(date);
+  return value.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+function formatMessageDate(date: string) {
+  const value = new Date(date);
+  const today = new Date();
+  if (value.toDateString() === today.toDateString()) return "Today";
+  today.setDate(today.getDate() - 1);
+  if (value.toDateString() === today.toDateString()) return "Yesterday";
+  return value.toLocaleDateString([], {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function Avatar({ name, phone, large = false }: {
+  name: string | null;
+  phone: string;
+  large?: boolean;
+}) {
+  const label = name?.trim() || phone;
+  const initials = name?.trim()
+    ? name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
+    : phone.slice(-2);
+
+  return (
+    <span className={`chat-avatar${large ? " chat-avatar-large" : ""}`} aria-label={label}>
+      {initials}
+    </span>
+  );
+}
+
+export default function Dashboard() {
+  const supabase = useMemo(() => {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    return url && key ? createClient(url, key) : null;
+  }, []);
+
+  const [conversations, setConversations] = useState<ConversationWithLastMessage[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<ChatFilter>("all");
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [changingMode, setChangingMode] = useState(false);
+  const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const selected = conversations.find((chat) => chat.id === selectedId);
+  const visibleConversations = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return conversations.filter((chat) => {
+      if (filter !== "all" && chat.mode !== filter) return false;
+      if (!query) return true;
+      return [chat.name, chat.phone, chat.last_message]
+        .some((value) => value?.toLowerCase().includes(query));
+    });
+  }, [conversations, filter, search]);
+
+  const fetchConversations = useCallback(async () => {
+    try {
+      const response = await fetch("/api/conversations");
+      const data: unknown = await response.json();
+      if (!response.ok || !Array.isArray(data)) throw new Error("Could not load chats");
+      setConversations(data as ConversationWithLastMessage[]);
+      setConversationsError(null);
+    } catch {
+      setConversationsError("Could not load chats. Check your connection and try again.");
+    } finally {
+      setConversationsLoading(false);
+    }
+  }, []);
+
+  const fetchMessages = useCallback(async (conversationId: string) => {
+    try {
+      const response = await fetch(`/api/conversations/${conversationId}/messages`);
+      const data: unknown = await response.json();
+      if (!response.ok || !Array.isArray(data)) throw new Error("Could not load messages");
+      setMessages(data as Message[]);
+      setMessagesError(null);
+    } catch {
+      setMessagesError("Could not load messages. Please try again.");
+    } finally {
+      setMessagesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    setMessagesLoading(true);
+    setMessages([]);
+    setMessagesError(null);
+    setActionError(null);
+    fetchMessages(selectedId);
+  }, [selectedId, fetchMessages]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const channel = supabase
+      .channel("realtime-messages")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const message = payload.new as Message;
+          if (message.conversation_id === selectedId) {
+            setMessages((previous) => previous.some((item) => item.id === message.id)
+              ? previous : [...previous, message]);
+          }
+          fetchConversations();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "conversations" },
+        () => fetchConversations()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [selectedId, fetchConversations, supabase]);
+
+  async function toggleMode() {
+    if (!selected || changingMode) return;
+    const nextMode = selected.mode === "agent" ? "human" : "agent";
+    setChangingMode(true);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/conversations/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: nextMode }),
+      });
+      if (!response.ok) throw new Error("Could not change reply mode");
+      setConversations((previous) => previous.map((chat) =>
+        chat.id === selected.id ? { ...chat, mode: nextMode } : chat
+      ));
+    } catch {
+      setActionError("Reply mode could not be changed. Please try again.");
+    } finally {
+      setChangingMode(false);
+    }
+  }
+
+  async function handleSend() {
+    const message = input.trim();
+    if (!message || !selectedId || sending) return;
+    setSending(true);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/conversations/${selectedId}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      if (!response.ok) throw new Error("Could not send message");
+      setInput("");
+      await fetchMessages(selectedId);
+      await fetchConversations();
+    } catch {
+      setActionError("Message could not be sent. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <main className={`whatsapp-shell${selected ? " mobile-chat-open" : ""}`}>
+      <nav className="utility-rail" aria-label="Main navigation">
+        <div className="rail-top">
+          <div className="rail-brand" aria-hidden="true"><ChatIcon name="chat" size={21} /></div>
+          <button className="rail-button active" type="button" aria-label="Chats" aria-current="page"
+            onClick={() => setSelectedId(null)} title="Chats">
+            <ChatIcon name="chat" size={23} />
+          </button>
+          <button className="rail-button" type="button" aria-label="Broadcast"
+            onClick={() => setIsBroadcastOpen(true)} title="Broadcast">
+            <ChatIcon name="broadcast" size={23} />
+          </button>
+        </div>
+        <div className="rail-bottom">
+          <span className="rail-profile" title="WhatsApp AI Agent">WA</span>
+        </div>
+      </nav>
+
+      <aside className="conversation-panel" aria-label="Conversations">
+        <div className="conversation-header">
+          <div className="conversation-heading">
+            <div>
+              <h1>Chats</h1>
+              <p>WhatsApp AI Agent <span className="heading-dot">·</span> {conversations.length} conversation{conversations.length === 1 ? "" : "s"}</p>
+            </div>
+            <button className="icon-button new-broadcast" type="button" onClick={() => setIsBroadcastOpen(true)}
+              aria-label="New broadcast" title="New broadcast">
+              <ChatIcon name="broadcast" size={21} />
+            </button>
+          </div>
+          <label className="chat-search">
+            <ChatIcon name="search" size={19} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)}
+              type="search" placeholder="Search chats" aria-label="Search chats" />
+          </label>
+          <div className="chat-filters" aria-label="Filter chats">
+            {([
+              ["all", "All"],
+              ["agent", "AI"],
+              ["human", "Human"],
+            ] as const).map(([value, label]) => (
+              <button key={value} type="button"
+                className={`filter-chip${filter === value ? " selected" : ""}`}
+                aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="conversation-list">
+          {conversationsError && (
+            <div className="list-error" role="alert">
+              <span>{conversationsError}</span>
+              <button type="button" onClick={fetchConversations} aria-label="Retry loading chats">
+                <ChatIcon name="refresh" size={17} />
+              </button>
+            </div>
+          )}
+          {conversationsLoading ? (
+            <div className="list-state" role="status"><span className="loading-ring" />Loading chats…</div>
+          ) : visibleConversations.length === 0 && !conversationsError ? (
+            <div className="list-empty">
+              <span className="list-empty-icon"><ChatIcon name={search || filter !== "all" ? "search" : "chat"} size={27} /></span>
+              <strong>{search || filter !== "all" ? "No matching chats" : "No conversations yet"}</strong>
+              <p>{search || filter !== "all" ? "Try a different search or filter." : "Your conversations will appear here when someone messages you."}</p>
+            </div>
+          ) : (
+            visibleConversations.map((chat) => (
+              <button key={chat.id} type="button"
+                className={`conversation-row${selectedId === chat.id ? " selected" : ""}`}
+                onClick={() => setSelectedId(chat.id)}
+                aria-current={selectedId === chat.id ? "true" : undefined}>
+                <Avatar name={chat.name} phone={chat.phone} />
+                <span className="conversation-row-main">
+                  <span className="conversation-row-top">
+                    <span className="conversation-name">{chat.name || chat.phone}</span>
+                    <time>{formatConversationTime(chat.updated_at)}</time>
+                  </span>
+                  <span className="conversation-row-bottom">
+                    <span className="conversation-preview">{chat.last_message || chat.phone}</span>
+                    <span className={`mode-indicator ${chat.mode}`} title={chat.mode === "agent" ? "AI replies" : "Human replies"}>
+                      {chat.mode === "agent" ? "AI" : "You"}
+                    </span>
+                  </span>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+        <div className="conversation-footer"><ChatIcon name="lock" size={12} /> Manage chats and broadcasts in one place</div>
+      </aside>
+
+      <section className="chat-panel" aria-label={selected ? `Chat with ${selected.name || selected.phone}` : "Chat"}>
+        {!selected ? (
+          <div className="welcome-panel">
+            <div className="welcome-content">
+              <div className="welcome-illustration" aria-hidden="true">
+                <div className="welcome-phone">
+                  <span className="phone-top" />
+                  <span className="phone-message one" />
+                  <span className="phone-message two" />
+                  <span className="phone-message three" />
+                  <span className="phone-bottom" />
+                </div>
+                <span className="welcome-bubble"><ChatIcon name="chat" size={31} /></span>
+              </div>
+              <h2>WhatsApp AI Agent</h2>
+              <p>Select a conversation to view messages and reply from here.</p>
+              <span className="welcome-rule" />
+              <small>Stay close to every conversation.</small>
+            </div>
+            <div className="welcome-footer">Your messages appear here when you select a chat</div>
+          </div>
+        ) : (
+          <>
+            <header className="chat-header">
+              <div className="chat-contact">
+                <button type="button" className="icon-button chat-back" onClick={() => setSelectedId(null)}
+                  aria-label="Back to chats"><ChatIcon name="back" size={22} /></button>
+                <Avatar name={selected.name} phone={selected.phone} large />
+                <div className="chat-contact-info">
+                  <h2>{selected.name || selected.phone}</h2>
+                  <p>{selected.phone}</p>
+                </div>
+              </div>
+              <button type="button" className={`mode-toggle ${selected.mode}`} onClick={toggleMode}
+                disabled={changingMode} title="Switch who replies to this chat">
+                <ChatIcon name={selected.mode === "agent" ? "robot" : "person"} size={17} />
+                <span>{selected.mode === "agent" ? "AI replies" : "Human replies"}</span>
+              </button>
+            </header>
+
+            <div className="message-canvas">
+              <div className="message-stream">
+                {messagesLoading ? (
+                  <div className="canvas-status" role="status"><span className="loading-ring" />Loading messages…</div>
+                ) : messagesError ? (
+                  <div className="canvas-status error" role="alert">
+                    {messagesError}
+                    <button type="button" onClick={() => fetchMessages(selected.id)}>Try again</button>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="canvas-status">No messages in this conversation yet.</div>
+                ) : (
+                  messages.map((message, index) => {
+                    const previous = messages[index - 1];
+                    const showDate = !previous ||
+                      new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
+                    return (
+                      <div key={message.id}>
+                        {showDate && <div className="message-date"><span>{formatMessageDate(message.created_at)}</span></div>}
+                        <div className={`message-line ${message.role === "user" ? "incoming" : "outgoing"}`}>
+                          <div className="message-bubble">
+                            <span className="message-text">{message.content}</span>
+                            <time className="message-time">{formatTime(message.created_at)}</time>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+            </div>
+
+            <div className="composer-wrap">
+              {actionError && <div className="composer-error" role="alert">{actionError}</div>}
+              <form className="message-composer" onSubmit={(event) => { event.preventDefault(); handleSend(); }}>
+                <input type="text" value={input} onChange={(event) => setInput(event.target.value)}
+                  disabled={sending} aria-label="Message" placeholder="Type a message" />
+                <button type="submit" disabled={sending || !input.trim()} aria-label={sending ? "Sending message" : "Send message"}>
+                  <ChatIcon name="send" size={21} />
+                </button>
+              </form>
+            </div>
+          </>
+        )}
+      </section>
+
+      <BroadcastModal
+        isOpen={isBroadcastOpen}
+        onClose={() => setIsBroadcastOpen(false)}
+        onBroadcastComplete={fetchConversations}
+      />
+    </main>
+  );
+}

@@ -1,0 +1,33 @@
+﻿Category,Field Name,Client Response (Fill Here),Instructions / Guidance,Example Value
+1. Business & Legal Details,Legal Business Name,,Must match your GST / PAN Certificate exactly,Acme Solutions Pvt Ltd
+1. Business & Legal Details,WhatsApp Brand Display Name,,The name users will see on WhatsApp,Acme Store
+1. Business & Legal Details,Business Type,,Proprietorship / LLP / Pvt Ltd / Partnership,Pvt Ltd
+1. Business & Legal Details,GST Number,,Required for Meta Business Verification,07AAAAA0000A1Z5
+1. Business & Legal Details,Business PAN Number,,Required for verification,ABCDE1234F
+1. Business & Legal Details,Registered Address,,Exact address as printed on GST / Utility bill,"Plot 12, Sector 5, New Delhi - 110001"
+1. Business & Legal Details,Official Website URL,,Website must display business name and address,https://www.acme.com
+1. Business & Legal Details,Official Business Email,,Must be on your domain (not gmail/yahoo),support@acme.com
+1. Business & Legal Details,Facebook Admin Account Email,,Email of personal FB profile managing the Business Page,john.doe@gmail.com
+2. WhatsApp Phone Number,Dedicated WhatsApp Number,,Must NOT be active on any personal WhatsApp app,+91 9876543210
+2. WhatsApp Phone Number,Number Status Verified?,,Confirm: Deleted from mobile WhatsApp app? (Yes/No),Yes
+2. WhatsApp Phone Number,OTP Contact Person Name,,Person who will receive SMS/Call OTP during setup,Rahul Sharma
+2. WhatsApp Phone Number,OTP Contact Mobile Number,,Call/WhatsApp number to coordinate OTP,+91 9876543210
+"3. Hosting, Domain & DB",Domain Registrar Name,,"Where your domain is registered (GoDaddy, Hostinger, etc.)",GoDaddy
+"3. Hosting, Domain & DB",Subdomain Choice,,Subdomain for webhook & dashboard,agent.acme.com
+"3. Hosting, Domain & DB",DNS Access (or Delegation),,Share login or invite to DNS management,Will provide login or add CNAME
+"3. Hosting, Domain & DB",Vercel Account Email,,For free hosting deployment,tech@acme.com
+"3. Hosting, Domain & DB",Supabase Account Email,,For database and real-time chat,tech@acme.com
+4. AI & Billing Setup,OpenAI Account Email / API Key,,For AI auto-reply responses,sk-proj-... or invite email
+4. AI & Billing Setup,Card for Meta WhatsApp Billing,,International Credit/Debit card for Meta message costs (Yes/No),"Yes, ready to add"
+5. AI Knowledge Base,Business Overview,,Brief 2-3 lines describing what your business does,We provide premium organic skincare products in India.
+5. AI Knowledge Base,Top Products / Services & Pricing,,List your key offerings with prices or link to catalog,"1. Face Serum - Rs 599
+2. Moisturizer - Rs 499"
+5. AI Knowledge Base,Office / Store Working Hours,,Days & hours when your human team is available,Mon - Sat: 10:00 AM to 7:00 PM
+5. AI Knowledge Base,Support Phone & Email,,Contact details the AI can share with customers,"support@acme.com, +91 9876500000"
+5. AI Knowledge Base,Top 5 FAQs & Exact Answers,,Common customer questions and how AI should answer,Q1: Delivery time? A1: 3-5 business days across India.
+5. AI Knowledge Base,Human Handover Rule,,When should AI pass the chat to a human agent?,"When customer asks for custom quote, refund, or complaint."
+6. Bulk Broadcast Template,Campaign Goal,,"e.g. Festival Offer, New Product Launch, Follow-up",Diwali Festive Sale Offer
+6. Bulk Broadcast Template,Template Name Idea,,Lowercase with underscores (e.g. diwali_sale_2026),diwali_sale_offer
+6. Bulk Broadcast Template,Message Draft Text,,Exact text to broadcast (can include variables like {{1}} for name),Namaste {{1}}! Acme Store brings flat 20% off this week.
+6. Bulk Broadcast Template,Buttons / Call to Action,,"e.g. Website URL, Call Phone, or Quick Reply text","Button 1: Shop Now (acme.com)
+Button 2: Talk to Agent"
