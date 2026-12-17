@@ -165,9 +165,15 @@ export default function Dashboard() {
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/ogg; codecs=opus" });
+        const mime = MediaRecorder.isTypeSupported("audio/ogg; codecs=opus")
+          ? "audio/ogg; codecs=opus"
+          : MediaRecorder.isTypeSupported("audio/webm; codecs=opus")
+          ? "audio/webm; codecs=opus"
+          : "audio/webm";
+        const ext = mime.includes("ogg") ? "ogg" : "webm";
+        const audioBlob = new Blob(audioChunksRef.current, { type: mime });
         if (audioBlob.size > 0) {
-          sendMediaFile(audioBlob, `voice-${Date.now()}.ogg`);
+          sendMediaFile(audioBlob, `voice-${Date.now()}.${ext}`);
         }
       };
       mediaRecorderRef.current = recorder;
@@ -517,9 +523,48 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="composer-wrap">
-              {actionError && <div className="composer-error" role="alert">{actionError}</div>}
-              <form className="message-composer relative" onSubmit={(event) => { event.preventDefault(); handleSend(); }}>
+            <div className="composer-wrap relative">
+              {actionError && (
+                <div className="composer-error flex items-center justify-between gap-2" role="alert">
+                  <span>{actionError}</span>
+                  <button type="button" onClick={() => setActionError(null)} className="text-xs opacity-70 hover:opacity-100">✕</button>
+                </div>
+              )}
+              {sending && (
+                <div className="text-[11px] text-emerald-400 px-3 pb-1.5 flex items-center gap-2">
+                  <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  <span>Sending…</span>
+                </div>
+              )}
+              {attachMenuOpen && (
+                <div className="absolute bottom-20 left-4 z-30 w-52 rounded-2xl bg-[#233138] border border-white/10 shadow-2xl py-2 flex flex-col">
+                  <button
+                    type="button"
+                    onClick={() => openFilePicker(".pdf,.doc,.docx,.xls,.xlsx,.txt")}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-sm">📄</span>
+                    <span>Document</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openFilePicker("image/*,video/*")}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center text-sm">🖼️</span>
+                    <span>Photos &amp; videos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openFilePicker("audio/*")}
+                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-sm">🎧</span>
+                    <span>Audio</span>
+                  </button>
+                </div>
+              )}
+              <form className="message-composer" onSubmit={(event) => { event.preventDefault(); setAttachMenuOpen(false); handleSend(); }}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -527,34 +572,6 @@ export default function Dashboard() {
                   onChange={handleFileSelect}
                   style={{ display: "none" }}
                 />
-                {attachMenuOpen && (
-                  <div className="absolute bottom-14 left-0 z-30 w-48 rounded-2xl bg-[#233138] border border-white/10 shadow-2xl py-2 flex flex-col">
-                    <button
-                      type="button"
-                      onClick={() => openFilePicker(".pdf,.doc,.docx,.xls,.xlsx,.txt")}
-                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
-                    >
-                      <span className="text-indigo-400">📄</span>
-                      <span>Document</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openFilePicker("image/*,video/*")}
-                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
-                    >
-                      <span className="text-sky-400">🖼️</span>
-                      <span>Photos &amp; videos</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openFilePicker("audio/*")}
-                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
-                    >
-                      <span className="text-amber-400">🎧</span>
-                      <span>Audio</span>
-                    </button>
-                  </div>
-                )}
                 <button
                   type="button"
                   onClick={() => setAttachMenuOpen((prev) => !prev)}
