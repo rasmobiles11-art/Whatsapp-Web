@@ -18,7 +18,12 @@ interface BroadcastRequestBody {
 
 function cleanPhoneNumber(raw: string): string {
   // Remove spaces, hyphens, parentheses, plus signs
-  return raw.replace(/[^0-9]/g, "");
+  const digits = raw.replace(/[^0-9]/g, "");
+  // If 10-digit number without country code, default to India (+91)
+  if (digits.length === 10) {
+    return `91${digits}`;
+  }
+  return digits;
 }
 
 export async function POST(request: NextRequest) {

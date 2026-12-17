@@ -72,9 +72,78 @@ export default function Dashboard() {
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+
+  function formatPhone(phone: string) {
+    return phone.startsWith("+") ? phone : `+${phone}`;
+  }
+
+  async function sendMediaFile(file: File | Blob, filename: string) {
+    if (!selectedId || sending) return;
+    setSending(true);
+    setActionError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file, filename);
+      if (input.trim()) formData.append("caption", input.trim());
+
+      const res = await fetch(`/api/conversations/${selectedId}/send-media`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send media");
+      setInput("");
+      await fetchMessages(selectedId);
+      await fetchConversations();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to send media");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      sendMediaFile(file, file.name);
+      e.target.value = "";
+    }
+  }
+
+  async function toggleRecording() {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const audioBlob = new Blob(audioChunksRef.current, { type: "audio/ogg; codecs=opus" });
+        if (audioBlob.size > 0) {
+          sendMediaFile(audioBlob, `voice-${Date.now()}.ogg`);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setActionError("Microphone access denied or unavailable.");
+    }
+  }
 
   const selected = conversations.find((chat) => chat.id === selectedId);
   const visibleConversations = useMemo(() => {
@@ -327,8 +396,8 @@ export default function Dashboard() {
                   aria-label="Back to chats"><ChatIcon name="back" size={22} /></button>
                 <Avatar name={selected.name} phone={selected.phone} large />
                 <div className="chat-contact-info">
-                  <h2>{selected.name || selected.phone}</h2>
-                  <p>{selected.phone}</p>
+                  <h2>{selected.name || formatPhone(selected.phone)}</h2>
+                  <p>{formatPhone(selected.phone)}</p>
                 </div>
               </div>
               <button type="button" className={`mode-toggle ${selected.mode}`} onClick={toggleMode}
@@ -374,9 +443,40 @@ export default function Dashboard() {
             <div className="composer-wrap">
               {actionError && <div className="composer-error" role="alert">{actionError}</div>}
               <form className="message-composer" onSubmit={(event) => { event.preventDefault(); handleSend(); }}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                  onChange={handleFileSelect}
+                  style={{ display: "none" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending || recording}
+                  title="Attach file (Image, Video, PDF, Document)"
+                  aria-label="Attach file"
+                  style={{ opacity: sending ? 0.4 : 0.85, padding: "0 6px" }}
+                >
+                  📎
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleRecording}
+                  disabled={sending}
+                  title={recording ? "Stop & send voice message" : "Record voice message"}
+                  aria-label={recording ? "Stop recording" : "Record voice message"}
+                  style={{
+                    opacity: sending ? 0.4 : 0.9,
+                    padding: "0 6px",
+                    color: recording ? "#ef4444" : "inherit",
+                  }}
+                >
+                  {recording ? "⏹️" : "🎤"}
+                </button>
                 <input type="text" value={input} onChange={(event) => setInput(event.target.value)}
-                  disabled={sending} aria-label="Message" placeholder="Type a message" />
-                <button type="submit" disabled={sending || !input.trim()} aria-label={sending ? "Sending message" : "Send message"}>
+                  disabled={sending || recording} aria-label="Message" placeholder={recording ? "Recording voice message..." : "Type a message"} />
+                <button type="submit" disabled={sending || recording || !input.trim()} aria-label={sending ? "Sending message" : "Send message"}>
                   <ChatIcon name="send" size={21} />
                 </button>
               </form>

@@ -36,13 +36,23 @@ export async function POST(request: NextRequest) {
   const message = value.messages[0];
   const contact = value.contacts?.[0];
 
-  // Only handle text messages
-  if (message.type !== "text") {
-    return Response.json({ status: "non_text" });
+  let text = "";
+  if (message.type === "text") {
+    text = message.text?.body || "";
+  } else if (message.type === "image") {
+    text = message.image?.caption ? `[Image] ${message.image.caption}` : "[Image]";
+  } else if (message.type === "audio") {
+    text = "[Voice message]";
+  } else if (message.type === "video") {
+    text = message.video?.caption ? `[Video] ${message.video.caption}` : "[Video]";
+  } else if (message.type === "document") {
+    const fname = message.document?.filename || "file";
+    text = message.document?.caption ? `[Document: ${fname}] ${message.document.caption}` : `[Document: ${fname}]`;
+  } else {
+    return Response.json({ status: "unsupported_type" });
   }
 
   const phone = message.from;
-  const text = message.text.body;
   const name = contact?.profile?.name || null;
   const whatsappMsgId = message.id;
 
