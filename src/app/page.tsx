@@ -73,6 +73,7 @@ export default function Dashboard() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -82,6 +83,38 @@ export default function Dashboard() {
 
   function formatPhone(phone: string) {
     return phone.startsWith("+") ? phone : `+${phone}`;
+  }
+
+  function parseMediaContent(content: string): {
+    type: "image" | "audio" | "video" | "document";
+    url: string;
+    name: string;
+    caption?: string;
+  } | null {
+    if (!content?.startsWith("__MEDIA__:")) return null;
+    try {
+      return JSON.parse(content.slice("__MEDIA__:".length));
+    } catch {
+      return null;
+    }
+  }
+
+  function formatPreview(lastMessage: string | null, phone: string) {
+    if (!lastMessage) return formatPhone(phone);
+    const media = parseMediaContent(lastMessage);
+    if (!media) return lastMessage;
+    if (media.type === "image") return media.caption ? `📷 ${media.caption}` : "📷 Photo";
+    if (media.type === "audio") return "🎤 Voice message";
+    if (media.type === "video") return media.caption ? `🎥 ${media.caption}` : "🎥 Video";
+    return `📄 ${media.name}`;
+  }
+
+  function openFilePicker(accept: string) {
+    setAttachMenuOpen(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.accept = accept;
+      fileInputRef.current.click();
+    }
   }
 
   async function sendMediaFile(file: File | Blob, filename: string) {
@@ -354,7 +387,7 @@ export default function Dashboard() {
                     <time>{formatConversationTime(chat.updated_at)}</time>
                   </span>
                   <span className="conversation-row-bottom">
-                    <span className="conversation-preview">{chat.last_message || chat.phone}</span>
+                    <span className="conversation-preview">{formatPreview(chat.last_message, chat.phone)}</span>
                     <span className={`mode-indicator ${chat.mode}`} title={chat.mode === "agent" ? "AI replies" : "Human replies"}>
                       {chat.mode === "agent" ? "AI" : "You"}
                     </span>
@@ -428,7 +461,51 @@ export default function Dashboard() {
                         {showDate && <div className="message-date"><span>{formatMessageDate(message.created_at)}</span></div>}
                         <div className={`message-line ${message.role === "user" ? "incoming" : "outgoing"}`}>
                           <div className="message-bubble">
-                            <span className="message-text">{message.content}</span>
+                            {(() => {
+                              const media = parseMediaContent(message.content);
+                              if (!media) {
+                                return <span className="message-text">{message.content}</span>;
+                              }
+                              return (
+                                <div className="flex flex-col gap-1.5">
+                                  {media.type === "image" && (
+                                    <a href={media.url} target="_blank" rel="noopener noreferrer">
+                                      <img
+                                        src={media.url}
+                                        alt={media.name}
+                                        className="max-w-[280px] max-h-[320px] rounded-lg object-cover cursor-pointer"
+                                      />
+                                    </a>
+                                  )}
+                                  {media.type === "video" && (
+                                    <video
+                                      src={media.url}
+                                      controls
+                                      className="max-w-[280px] max-h-[320px] rounded-lg"
+                                    />
+                                  )}
+                                  {media.type === "audio" && (
+                                    <audio src={media.url} controls className="w-60 h-9" />
+                                  )}
+                                  {media.type === "document" && (
+                                    <a
+                                      href={media.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-black/20 hover:bg-black/30 transition-colors"
+                                    >
+                                      <span className="text-lg">📄</span>
+                                      <span className="text-xs underline truncate max-w-[200px]">
+                                        {media.name}
+                                      </span>
+                                    </a>
+                                  )}
+                                  {media.caption && (
+                                    <span className="message-text">{media.caption}</span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             <time className="message-time">{formatTime(message.created_at)}</time>
                           </div>
                         </div>
@@ -442,7 +519,7 @@ export default function Dashboard() {
 
             <div className="composer-wrap">
               {actionError && <div className="composer-error" role="alert">{actionError}</div>}
-              <form className="message-composer" onSubmit={(event) => { event.preventDefault(); handleSend(); }}>
+              <form className="message-composer relative" onSubmit={(event) => { event.preventDefault(); handleSend(); }}>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -450,35 +527,75 @@ export default function Dashboard() {
                   onChange={handleFileSelect}
                   style={{ display: "none" }}
                 />
+                {attachMenuOpen && (
+                  <div className="absolute bottom-14 left-0 z-30 w-48 rounded-2xl bg-[#233138] border border-white/10 shadow-2xl py-2 flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => openFilePicker(".pdf,.doc,.docx,.xls,.xlsx,.txt")}
+                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
+                    >
+                      <span className="text-indigo-400">📄</span>
+                      <span>Document</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openFilePicker("image/*,video/*")}
+                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
+                    >
+                      <span className="text-sky-400">🖼️</span>
+                      <span>Photos &amp; videos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openFilePicker("audio/*")}
+                      className="flex items-center gap-3 px-4 py-2.5 text-xs text-white/90 hover:bg-white/10 text-left"
+                    >
+                      <span className="text-amber-400">🎧</span>
+                      <span>Audio</span>
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => setAttachMenuOpen((prev) => !prev)}
                   disabled={sending || recording}
-                  title="Attach file (Image, Video, PDF, Document)"
+                  title="Attach"
                   aria-label="Attach file"
-                  style={{ opacity: sending ? 0.4 : 0.85, padding: "0 6px" }}
+                  className="text-white/60 hover:text-white transition-colors px-1.5"
                 >
-                  📎
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleRecording}
-                  disabled={sending}
-                  title={recording ? "Stop & send voice message" : "Record voice message"}
-                  aria-label={recording ? "Stop recording" : "Record voice message"}
-                  style={{
-                    opacity: sending ? 0.4 : 0.9,
-                    padding: "0 6px",
-                    color: recording ? "#ef4444" : "inherit",
-                  }}
-                >
-                  {recording ? "⏹️" : "🎤"}
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                  </svg>
                 </button>
                 <input type="text" value={input} onChange={(event) => setInput(event.target.value)}
                   disabled={sending || recording} aria-label="Message" placeholder={recording ? "Recording voice message..." : "Type a message"} />
-                <button type="submit" disabled={sending || recording || !input.trim()} aria-label={sending ? "Sending message" : "Send message"}>
-                  <ChatIcon name="send" size={21} />
-                </button>
+                {input.trim() ? (
+                  <button type="submit" disabled={sending} aria-label={sending ? "Sending message" : "Send message"}>
+                    <ChatIcon name="send" size={21} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={toggleRecording}
+                    disabled={sending}
+                    title={recording ? "Stop & send voice message" : "Record voice message"}
+                    aria-label={recording ? "Stop recording" : "Record voice message"}
+                    className={recording ? "text-red-500 animate-pulse" : "text-white/70 hover:text-white"}
+                  >
+                    {recording ? (
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                      </svg>
+                    ) : (
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                        <line x1="12" y1="19" x2="12" y2="23" />
+                        <line x1="8" y1="23" x2="16" y2="23" />
+                      </svg>
+                    )}
+                  </button>
+                )}
               </form>
             </div>
           </>

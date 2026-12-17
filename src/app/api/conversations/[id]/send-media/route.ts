@@ -2,6 +2,15 @@ import { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { uploadWhatsAppMedia, sendWhatsAppMedia } from "@/lib/whatsapp";
 
+const BUCKET = "whatsapp-media";
+
+async function ensureMediaBucket() {
+  const { data: buckets } = await supabase.storage.listBuckets();
+  if (!buckets?.some((b) => b.name === BUCKET)) {
+    await supabase.storage.createBucket(BUCKET, { public: true });
+  }
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -32,6 +41,7 @@ export async function POST(
     else if (mimeType.startsWith("audio/")) mediaType = "audio";
     else if (mimeType.startsWith("video/")) mediaType = "video";
 
+    // 1. Upload to Meta WhatsApp Cloud API
     const uploadRes = await uploadWhatsAppMedia(file, file.name || "file", mimeType);
     if (!uploadRes.id) {
       return Response.json(
@@ -40,6 +50,7 @@ export async function POST(
       );
     }
 
+    // 2. Send via WhatsApp Cloud API
     const sendRes = await sendWhatsAppMedia(
       conversation.phone,
       uploadRes.id,
@@ -55,15 +66,33 @@ export async function POST(
       );
     }
 
-    const labelMap = {
-      image: `[Image: ${file.name || "photo"}]`,
-      audio: `[Voice message]`,
-      video: `[Video: ${file.name || "video"}]`,
-      document: `[Document: ${file.name || "file"}]`,
-    };
-    const content = caption.trim()
-      ? `${labelMap[mediaType]} ${caption.trim()}`
-      : labelMap[mediaType];
+    // 3. Persist file in Supabase Storage so it renders in chat
+    let mediaUrl: string | null = null;
+    try {
+      await ensureMediaBucket();
+      const safeName = (file.name || "file").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const storagePath = `${id}/${Date.now()}-${safeName}`;
+      const arrayBuffer = await file.arrayBuffer();
+      const { error: storageErr } = await supabase.storage
+        .from(BUCKET)
+        .upload(storagePath, arrayBuffer, { contentType: mimeType, upsert: false });
+
+      if (!storageErr) {
+        const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(storagePath);
+        mediaUrl = pub?.publicUrl || null;
+      }
+    } catch {
+      // Non-fatal: fallback to text label if storage upload fails
+    }
+
+    const content = mediaUrl
+      ? `__MEDIA__:${JSON.stringify({
+          type: mediaType,
+          url: mediaUrl,
+          name: file.name || "file",
+          caption: caption.trim() || undefined,
+        })}`
+      : `[${mediaType.toUpperCase()}: ${file.name || "file"}]`;
 
     const { data: msg, error: msgError } = await supabase
       .from("messages")
