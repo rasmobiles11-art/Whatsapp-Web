@@ -35,14 +35,20 @@ export async function POST(
       return Response.json({ error: "Conversation not found" }, { status: 404 });
     }
 
-    const mimeType = file.type || "application/octet-stream";
+    let mimeType = file.type || "application/octet-stream";
+    let uploadFilename = file.name || "file";
+    if (mimeType.includes("webm") && mimeType.startsWith("audio/")) {
+      mimeType = "audio/ogg";
+      uploadFilename = uploadFilename.replace(/\.webm$/i, ".ogg");
+    }
+
     let mediaType: "image" | "document" | "audio" | "video" = "document";
     if (mimeType.startsWith("image/")) mediaType = "image";
     else if (mimeType.startsWith("audio/")) mediaType = "audio";
     else if (mimeType.startsWith("video/")) mediaType = "video";
 
     // 1. Upload to Meta WhatsApp Cloud API
-    const uploadRes = await uploadWhatsAppMedia(file, file.name || "file", mimeType);
+    const uploadRes = await uploadWhatsAppMedia(file, uploadFilename, mimeType);
     if (!uploadRes.id) {
       return Response.json(
         { error: uploadRes.error?.message || "Failed to upload media to WhatsApp" },
