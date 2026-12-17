@@ -73,6 +73,7 @@ export default function Dashboard() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
@@ -222,6 +223,17 @@ export default function Dashboard() {
       setMessagesLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!recording) {
+      setRecordingSeconds(0);
+      return;
+    }
+    const interval = setInterval(() => {
+      setRecordingSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [recording]);
 
   useEffect(() => {
     fetchConversations();
@@ -528,6 +540,15 @@ export default function Dashboard() {
                 <div className="composer-error flex items-center justify-between gap-2" role="alert">
                   <span>{actionError}</span>
                   <button type="button" onClick={() => setActionError(null)} className="text-xs opacity-70 hover:opacity-100">✕</button>
+                </div>
+              )}
+              {recording && (
+                <div className="text-xs text-red-400 px-3 pb-2 flex items-center gap-2 font-medium">
+                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
+                  <span>
+                    Recording voice message ({Math.floor(recordingSeconds / 60)}:
+                    {String(recordingSeconds % 60).padStart(2, "0")}) — Click ■ to send
+                  </span>
                 </div>
               )}
               {sending && (

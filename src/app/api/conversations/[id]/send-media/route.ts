@@ -37,9 +37,12 @@ export async function POST(
 
     let mimeType = file.type || "application/octet-stream";
     let uploadFilename = file.name || "file";
+    let uploadBlob: Blob = file;
     if (mimeType.includes("webm") && mimeType.startsWith("audio/")) {
       mimeType = "audio/ogg";
       uploadFilename = uploadFilename.replace(/\.webm$/i, ".ogg");
+      const buf = await file.arrayBuffer();
+      uploadBlob = new Blob([buf], { type: "audio/ogg" });
     }
 
     let mediaType: "image" | "document" | "audio" | "video" = "document";
@@ -48,7 +51,7 @@ export async function POST(
     else if (mimeType.startsWith("video/")) mediaType = "video";
 
     // 1. Upload to Meta WhatsApp Cloud API
-    const uploadRes = await uploadWhatsAppMedia(file, uploadFilename, mimeType);
+    const uploadRes = await uploadWhatsAppMedia(uploadBlob, uploadFilename, mimeType);
     if (!uploadRes.id) {
       return Response.json(
         { error: uploadRes.error?.message || "Failed to upload media to WhatsApp" },
