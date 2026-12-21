@@ -560,12 +560,20 @@ export default function Dashboard() {
                                 <span
                                   className={
                                     message.id.startsWith("temp-")
-                                      ? "text-white/50 text-[11px]"
-                                      : "text-[#53bdeb] text-[11px]"
+                                      ? "text-white/60 inline-flex items-center"
+                                      : "text-[#53bdeb] inline-flex items-center"
                                   }
-                                  title={message.id.startsWith("temp-") ? "Sending" : "Sent"}
+                                  title={message.id.startsWith("temp-") ? "Sending" : "Delivered"}
                                 >
-                                  {message.id.startsWith("temp-") ? "✓" : "✓✓"}
+                                  {message.id.startsWith("temp-") ? (
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                                      <path d="M9.75 17.5a.997.997 0 0 1-.707-.293l-3.75-3.75a1 1 0 1 1 1.414-1.414L9.75 15.086l7.543-7.543a1 1 0 1 1 1.414 1.414l-8.25 8.25a.997.997 0 0 1-.707.293Z" />
+                                    </svg>
+                                  ) : (
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                                      <path d="M14.73 6.01a1 1 0 0 1 1.41-.15l.01.01a1 1 0 0 1 .15 1.41L7.6 18.01a1 1 0 0 1-.73.37h-.05c-.26 0-.52-.11-.71-.3l-4.03-4.09a.99.99 0 0 1 0-1.41.99.99 0 0 1 1.41 0l3.25 3.29 7.99-9.86Zm5.71.12a1 1 0 0 1 1.41-.15h-.01a1 1 0 0 1 .15 1.41l-8.41 10.45a1 1 0 0 1-.73.37h-.05a1 1 0 0 1-.71-.3l-1.36-1.26a.55.55 0 0 1-.02-.81l.56-.68c.21-.2.53-.21.75-.03l.71.58 7.71-9.58Z" />
+                                    </svg>
+                                  )}
                                 </span>
                               )}
                             </time>
