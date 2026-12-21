@@ -78,6 +78,8 @@ export default function Dashboard() {
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -214,13 +216,17 @@ export default function Dashboard() {
     try {
       const response = await fetch(`/api/conversations/${conversationId}/messages`);
       const data: unknown = await response.json();
+      if (selectedIdRef.current !== conversationId) return;
       if (!response.ok || !Array.isArray(data)) throw new Error("Could not load messages");
       setMessages(data as Message[]);
       setMessagesError(null);
     } catch {
+      if (selectedIdRef.current !== conversationId) return;
       setMessagesError("Could not load messages. Please try again.");
     } finally {
-      setMessagesLoading(false);
+      if (selectedIdRef.current === conversationId) {
+        setMessagesLoading(false);
+      }
     }
   }, []);
 
@@ -524,7 +530,21 @@ export default function Dashboard() {
                                 </div>
                               );
                             })()}
-                            <time className="message-time">{formatTime(message.created_at)}</time>
+                            <time className="message-time inline-flex items-center gap-1">
+                              <span>{formatTime(message.created_at)}</span>
+                              {message.role === "assistant" && (
+                                <span
+                                  className={
+                                    message.id.startsWith("temp-")
+                                      ? "text-white/50 text-[11px]"
+                                      : "text-[#53bdeb] text-[11px]"
+                                  }
+                                  title={message.id.startsWith("temp-") ? "Sending" : "Sent"}
+                                >
+                                  {message.id.startsWith("temp-") ? "✓" : "✓✓"}
+                                </span>
+                              )}
+                            </time>
                           </div>
                         </div>
                       </div>
@@ -549,12 +569,6 @@ export default function Dashboard() {
                     Recording voice message ({Math.floor(recordingSeconds / 60)}:
                     {String(recordingSeconds % 60).padStart(2, "0")}) — Click ■ to send
                   </span>
-                </div>
-              )}
-              {sending && (
-                <div className="text-[11px] text-emerald-400 px-3 pb-1.5 flex items-center gap-2">
-                  <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>Sending…</span>
                 </div>
               )}
               {attachMenuOpen && (
