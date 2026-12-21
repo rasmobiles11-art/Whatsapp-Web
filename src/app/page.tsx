@@ -310,20 +310,44 @@ export default function Dashboard() {
 
   async function handleSend() {
     const message = input.trim();
-    if (!message || !selectedId || sending) return;
-    setSending(true);
+    const targetId = selectedId;
+    if (!message || !targetId || sending) return;
+
+    const tempId = `temp-${Date.now()}`;
+    const optimisticMsg: Message = {
+      id: tempId,
+      conversation_id: targetId,
+      role: "assistant",
+      content: message,
+      whatsapp_msg_id: null,
+      created_at: new Date().toISOString(),
+    };
+
+    setInput("");
     setActionError(null);
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setSending(true);
+
     try {
-      const response = await fetch(`/api/conversations/${selectedId}/send`, {
+      const response = await fetch(`/api/conversations/${targetId}/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
       });
-      if (!response.ok) throw new Error("Could not send message");
-      setInput("");
-      await fetchMessages(selectedId);
-      await fetchConversations();
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved?.error || "Could not send message");
+
+      if (selectedIdRef.current === targetId) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId);
+          if (withoutTemp.some((m) => m.id === saved.id)) return withoutTemp;
+          return [...withoutTemp, saved as Message];
+        });
+      }
+      fetchConversations();
     } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setInput(message);
       setActionError("Message could not be sent. Please try again.");
     } finally {
       setSending(false);
