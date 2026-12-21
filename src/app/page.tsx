@@ -554,7 +554,7 @@ export default function Dashboard() {
                                 </div>
                               );
                             })()}
-                            <time className="message-time inline-flex items-center gap-1 ml-2 align-bottom">
+                            <time className="message-time inline-flex items-center gap-1 ml-2 self-end leading-none pb-0.5">
                               <span>{formatTime(message.created_at)}</span>
                               {message.role === "assistant" && (
                                 <span
