@@ -508,7 +508,7 @@ export default function Dashboard() {
                       <div key={message.id}>
                         {showDate && <div className="message-date"><span>{formatMessageDate(message.created_at)}</span></div>}
                         <div className={`message-line ${message.role === "user" ? "incoming" : "outgoing"}`}>
-                          <div className="message-bubble flex flex-col">
+                          <div className="message-bubble">
                             {(() => {
                               const media = parseMediaContent(message.content);
                               if (!media) {
@@ -554,7 +554,7 @@ export default function Dashboard() {
                                 </div>
                               );
                             })()}
-                            <time className="message-time inline-flex items-center gap-1 ml-2 self-end leading-none pb-0.5">
+                            <time className="message-time inline-flex items-center gap-1 ml-2 relative top-1 leading-none">
                               <span>{formatTime(message.created_at)}</span>
                               {message.role === "assistant" && (
                                 <span
