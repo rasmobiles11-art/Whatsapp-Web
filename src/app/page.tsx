@@ -508,7 +508,7 @@ export default function Dashboard() {
                       <div key={message.id}>
                         {showDate && <div className="message-date"><span>{formatMessageDate(message.created_at)}</span></div>}
                         <div className={`message-line ${message.role === "user" ? "incoming" : "outgoing"}`}>
-                          <div className="message-bubble">
+                          <div className="message-bubble flex flex-col">
                             {(() => {
                               const media = parseMediaContent(message.content);
                               if (!media) {
