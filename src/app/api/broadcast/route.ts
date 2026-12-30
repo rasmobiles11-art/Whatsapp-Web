@@ -11,6 +11,7 @@ interface BroadcastRequestBody {
   recipients: RecipientInput[];
   type: "template" | "text";
   templateName?: string;
+  templateBody?: string;
   languageCode?: string;
   textBody?: string;
   mode?: "agent" | "human";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
       recipients,
       type = "template",
       templateName = "hello_world",
+      templateBody,
       languageCode = "en_US",
       textBody,
       mode = "agent",
@@ -141,7 +143,7 @@ export async function POST(request: NextRequest) {
           // Record outbound message in DB
           const messageContent =
             type === "template"
-              ? `[Template: ${templateName.trim()}]`
+              ? templateBody?.trim() || `[Template: ${templateName.trim()}]`
               : textBody!.trim();
 
           await supabase.from("messages").insert({

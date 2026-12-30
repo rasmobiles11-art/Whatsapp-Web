@@ -265,6 +265,7 @@ export default function BroadcastModal({
           recipients: activeRecipients,
           type: messageType,
           templateName: effectiveTemplateName,
+          templateBody: activeTemplateObj?.body || "",
           languageCode: languageCode.trim(),
           textBody: textBody.trim(),
           mode: replyMode,
