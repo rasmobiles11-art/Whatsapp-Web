@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { DENTIST_SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { PHONE_KING_SYSTEM_PROMPT } from "@/lib/system-prompt";
 
 function getAIClientConfig(): {
   baseURL: string;
@@ -103,7 +103,7 @@ export async function getAIResponse(
   const chatMessages = [
     {
       role: "system" as const,
-      content: DENTIST_SYSTEM_PROMPT,
+      content: PHONE_KING_SYSTEM_PROMPT,
     },
     ...messages,
   ];
