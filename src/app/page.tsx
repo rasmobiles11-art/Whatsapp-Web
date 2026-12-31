@@ -148,6 +148,8 @@ export default function Dashboard() {
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [convoSearchOpen, setConvoSearchOpen] = useState(false);
   const [convoSearchQuery, setConvoSearchQuery] = useState("");
+  const [contactInfoOpen, setContactInfoOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
@@ -161,15 +163,31 @@ export default function Dashboard() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
-  // Load persisted favorites
+  // Load persisted favorites and theme
   useEffect(() => {
     try {
       const saved = localStorage.getItem("wa_favorites");
       if (saved) setFavorites(JSON.parse(saved));
+      const savedTheme = localStorage.getItem("wa_theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setTheme(savedTheme);
+      }
     } catch {
       // Ignore storage errors
     }
   }, []);
+
+  function toggleTheme() {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("wa_theme", next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }
 
   function showToastMessage(msg: string) {
     setToast(msg);
@@ -522,8 +540,21 @@ export default function Dashboard() {
     textareaRef.current?.focus();
   }
 
+  const sharedMediaItems = useMemo(() => {
+    return messages
+      .map((m) => ({ id: m.id, media: parseMediaContent(m.content) }))
+      .filter(
+        (item): item is { id: string; media: NonNullable<ReturnType<typeof parseMediaContent>> } =>
+          item.media !== null
+      );
+  }, [messages]);
+
   return (
-    <main className={`wa-shell${selected ? " mobile-chat-open" : ""}`}>
+    <main
+      className={`wa-shell${theme === "light" ? " light" : ""}${
+        selected ? " mobile-chat-open" : ""
+      }`}
+    >
       {/* Left Utility Rail */}
       <nav className="wa-rail" aria-label="Main navigation">
         <div className="wa-rail-top">
@@ -570,6 +601,15 @@ export default function Dashboard() {
             <ChatIcon name="robot" size={19} />
             <span className="wa-rail-ai-dot" />
           </div>
+          <button
+            className="wa-rail-btn"
+            type="button"
+            aria-label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Light theme" : "Dark theme"}
+          >
+            <ChatIcon name={theme === "dark" ? "sun" : "moon"} size={19} />
+          </button>
           <button
             className="wa-rail-btn"
             type="button"
@@ -828,7 +868,11 @@ export default function Dashboard() {
                   small
                   online={isRecentlyActive(selected.updated_at)}
                 />
-                <div className="wa-chat-contact-info">
+                <div
+                  className="wa-chat-contact-info cursor-pointer"
+                  onClick={() => setContactInfoOpen((prev) => !prev)}
+                  title="View customer info"
+                >
                   <h2>{selected.name || formatPhone(selected.phone)}</h2>
                   <p className="wa-chat-contact-sub">
                     {isRecentlyActive(selected.updated_at) ? (
@@ -908,6 +952,17 @@ export default function Dashboard() {
 
                 {chatMenuOpen && (
                   <div className="wa-dropdown" role="menu">
+                    <button
+                      type="button"
+                      className="wa-dropdown-item"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setContactInfoOpen((prev) => !prev);
+                      }}
+                    >
+                      <ChatIcon name="info" size={16} />
+                      <span>{contactInfoOpen ? "Close contact info" : "Contact info"}</span>
+                    </button>
                     <button
                       type="button"
                       className="wa-dropdown-item"
@@ -1263,6 +1318,112 @@ export default function Dashboard() {
           </>
         )}
       </section>
+
+      {selected && contactInfoOpen && (
+        <aside className="wa-info-panel" aria-label="Customer information">
+          <div className="wa-info-header">
+            <button
+              type="button"
+              className="wa-icon-btn"
+              onClick={() => setContactInfoOpen(false)}
+              aria-label="Close contact info"
+            >
+              <ChatIcon name="close" size={19} />
+            </button>
+            <h3>Contact info</h3>
+          </div>
+
+          <div className="wa-info-section wa-info-hero">
+            <span
+              className="wa-info-avatar-lg"
+              style={{
+                backgroundColor: getAvatarColor(selected.name?.trim() || selected.phone),
+              }}
+            >
+              {(selected.name?.trim()
+                ? selected.name
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((p) => p[0])
+                    .join("")
+                    .toUpperCase()
+                : selected.phone.slice(-2))}
+            </span>
+            <h4 className="wa-info-name">{selected.name || formatPhone(selected.phone)}</h4>
+            <p className="wa-info-phone">{formatPhone(selected.phone)}</p>
+          </div>
+
+          <div className="wa-info-section">
+            <span className="wa-info-label">AI Agent &amp; Assignment</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="wa-info-value">
+                {selected.mode === "agent"
+                  ? "AI Agent replying automatically"
+                  : "Human takeover active"}
+              </span>
+              <button
+                type="button"
+                className={`wa-takeover-btn ${selected.mode}`}
+                onClick={toggleMode}
+                disabled={changingMode}
+              >
+                <ChatIcon name={selected.mode === "agent" ? "robot" : "person"} size={14} />
+                <span>{selected.mode === "agent" ? "Takeover" : "Resume AI"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="wa-info-section">
+            <span className="wa-info-label">Media, links and docs ({sharedMediaItems.length})</span>
+            {sharedMediaItems.length === 0 ? (
+              <span className="wa-info-phone">No media shared in this chat yet.</span>
+            ) : (
+              <div className="wa-info-media-grid">
+                {sharedMediaItems.slice(0, 6).map(({ id, media }) => (
+                  <a
+                    key={id}
+                    href={media.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="wa-info-media-thumb"
+                    title={media.name}
+                  >
+                    {media.type === "image" ? (
+                      <img src={media.url} alt={media.name} />
+                    ) : (
+                      <span className="text-lg">
+                        {media.type === "video" ? "🎥" : media.type === "audio" ? "🎧" : "📄"}
+                      </span>
+                    )}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="wa-info-section">
+            <span className="wa-info-label">Conversation details</span>
+            <span className="wa-info-value">Messages loaded: {messages.length}</span>
+            <span className="wa-info-phone">
+              Started: {new Date(selected.created_at).toLocaleDateString()}
+            </span>
+          </div>
+
+          <div className="wa-info-section">
+            <button
+              type="button"
+              className="wa-dropdown-item"
+              onClick={() => toggleFavorite(selected.id)}
+            >
+              <ChatIcon name="star" size={16} />
+              <span>
+                {favorites.includes(selected.id) ? "Remove from Favorites" : "Add to Favorites"}
+              </span>
+            </button>
+          </div>
+        </aside>
+      )}
 
       <BroadcastModal
         isOpen={isBroadcastOpen}

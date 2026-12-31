@@ -1161,4 +1161,193 @@
   .wa-takeover-label {
     display: none;
   }
+  .wa-info-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    flex: none;
+    z-index: 50;
+  }
+}
+
+/* Light Theme (Official WhatsApp Web Light) */
+.wa-shell.light {
+  --wa-bg: #ffffff;
+  --wa-surface: #f0f2f5;
+  --wa-surface-hover: #f0f2f5;
+  --wa-elevated: #ffffff;
+  --wa-canvas: #efeae2;
+  --wa-border: #e9edef;
+  --wa-border-strong: #d1d7db;
+  --wa-text: #111b21;
+  --wa-muted: #54656f;
+  --wa-green: #008069;
+  --wa-green-hover: #017561;
+  --wa-outgoing: #d9fdd3;
+  --wa-incoming: #ffffff;
+  --wa-blue-tick: #53bdeb;
+}
+
+.wa-shell.light .wa-rail-btn,
+.wa-shell.light .wa-icon-btn {
+  color: #54656f;
+}
+
+.wa-shell.light .wa-rail-btn:hover,
+.wa-shell.light .wa-icon-btn:hover {
+  background: rgba(17, 27, 33, 0.06);
+  color: #111b21;
+}
+
+.wa-shell.light .wa-rail-btn.active {
+  background: #e9edef;
+  color: #111b21;
+}
+
+.wa-shell.light .wa-chat-row.selected {
+  background: #f0f2f5;
+}
+
+.wa-shell.light .wa-chat-row:hover {
+  background: #f5f6f6;
+}
+
+.wa-shell.light .wa-welcome {
+  background: #f0f2f5;
+}
+
+.wa-shell.light .wa-canvas {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='none' stroke='%23111b21' stroke-opacity='0.05' stroke-width='1.3'%3E%3Ccircle cx='28' cy='28' r='10'/%3E%3Cpath d='M75 20l12 6-6 12-12-6z'/%3E%3Cpath d='M135 24c6-6 16 0 12 10-3 7-15 6-12-10z'/%3E%3Cpath d='M25 82h20v14H31l-6 5z'/%3E%3Ccircle cx='96' cy='88' r='8'/%3E%3Cpath d='M140 82l14 14m0-14l-14 14'/%3E%3Cpath d='M34 140l6 12h-12z'/%3E%3Crect x='82' y='132' width='18' height='14' rx='3'/%3E%3Cpath d='M135 142c4-5 14-5 18 0'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.wa-shell.light .wa-date-pill span {
+  background: #ffffff;
+  color: #54656f;
+}
+
+.wa-shell.light .wa-msg-meta {
+  color: rgba(17, 27, 33, 0.55);
+}
+
+.wa-shell.light .wa-composer-input-wrap {
+  background: #ffffff;
+  border: 1px solid #e9edef;
+}
+
+.wa-shell.light .wa-convo-search {
+  background: #f0f2f5;
+}
+
+.wa-shell.light .wa-dropdown,
+.wa-shell.light .wa-attach-menu,
+.wa-shell.light .wa-emoji-popover {
+  border-color: #d1d7db;
+  box-shadow: 0 8px 24px rgba(17, 27, 33, 0.14);
+}
+
+.wa-shell.light .wa-dropdown-item:hover,
+.wa-shell.light .wa-emoji-item:hover {
+  background: #f5f6f6;
+}
+
+/* Customer Information Panel */
+.wa-info-panel {
+  width: 340px;
+  flex: 0 0 340px;
+  display: flex;
+  flex-direction: column;
+  background: var(--wa-bg);
+  border-left: 1px solid var(--wa-border);
+  overflow-y: auto;
+}
+
+.wa-info-header {
+  height: 60px;
+  flex: 0 0 60px;
+  padding: 0 16px;
+  background: var(--wa-surface);
+  border-bottom: 1px solid var(--wa-border);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.wa-info-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--wa-text);
+}
+
+.wa-info-section {
+  padding: 20px 18px;
+  border-bottom: 8px solid var(--wa-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wa-info-hero {
+  align-items: center;
+  text-align: center;
+  padding: 26px 18px;
+}
+
+.wa-info-avatar-lg {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 30px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.wa-info-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--wa-text);
+}
+
+.wa-info-phone {
+  margin: 0;
+  font-size: 14px;
+  color: var(--wa-muted);
+}
+
+.wa-info-label {
+  font-size: 12.5px;
+  color: var(--wa-muted);
+  font-weight: 500;
+}
+
+.wa-info-value {
+  font-size: 14.5px;
+  color: var(--wa-text);
+}
+
+.wa-info-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wa-info-media-thumb {
+  aspect-ratio: 1;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--wa-surface);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--wa-border);
+}
+
+.wa-info-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
