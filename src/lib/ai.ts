@@ -5,34 +5,62 @@ function getAIClientConfig(): {
   baseURL: string;
   apiKey: string | undefined;
   defaultModel: string;
+  provider: "groq" | "xai" | "openrouter";
 } {
-  if (process.env.GROQ_API_KEY) {
+  const explicitGroq = process.env.GROQ_API_KEY;
+  if (explicitGroq) {
     return {
       baseURL: "https://api.groq.com/openai/v1",
-      apiKey: process.env.GROQ_API_KEY,
+      apiKey: explicitGroq,
       defaultModel: "llama-3.3-70b-versatile",
+      provider: "groq",
     };
   }
 
-  if (process.env.XAI_API_KEY || process.env.GROK_API_KEY) {
+  const explicitXai = process.env.XAI_API_KEY || process.env.GROK_API_KEY;
+  if (explicitXai) {
     return {
       baseURL: "https://api.x.ai/v1",
-      apiKey: process.env.XAI_API_KEY || process.env.GROK_API_KEY,
+      apiKey: explicitXai,
       defaultModel: "grok-3-mini",
+      provider: "xai",
+    };
+  }
+
+  const fallbackKey =
+    process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY;
+
+  // Auto-detect provider if a Groq (gsk_) or xAI Grok (xai-) key was placed in OPENROUTER_API_KEY
+  if (fallbackKey?.startsWith("gsk_")) {
+    return {
+      baseURL: "https://api.groq.com/openai/v1",
+      apiKey: fallbackKey,
+      defaultModel: "llama-3.3-70b-versatile",
+      provider: "groq",
+    };
+  }
+
+  if (fallbackKey?.startsWith("xai-")) {
+    return {
+      baseURL: "https://api.x.ai/v1",
+      apiKey: fallbackKey,
+      defaultModel: "grok-3-mini",
+      provider: "xai",
     };
   }
 
   return {
     baseURL: "https://openrouter.ai/api/v1",
-    apiKey: process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY,
+    apiKey: fallbackKey,
     defaultModel: "anthropic/claude-sonnet-4-20250514",
+    provider: "openrouter",
   };
 }
 
 export async function getAIResponse(
   messages: { role: "user" | "assistant"; content: string }[]
 ) {
-  const { baseURL, apiKey, defaultModel } = getAIClientConfig();
+  const { baseURL, apiKey, defaultModel, provider } = getAIClientConfig();
 
   if (!apiKey) {
     throw new Error(
@@ -40,10 +68,17 @@ export async function getAIResponse(
     );
   }
 
+  // Avoid passing OpenRouter-prefixed models (e.g. anthropic/...) to Groq or xAI directly
+  const envModel = process.env.AI_MODEL?.trim();
+  const model =
+    envModel && (provider === "openrouter" || !envModel.includes("/"))
+      ? envModel
+      : defaultModel;
+
   const client = new OpenAI({ baseURL, apiKey });
 
   const completion = await client.chat.completions.create({
-    model: process.env.AI_MODEL || defaultModel,
+    model,
     messages: [
       {
         role: "system",
