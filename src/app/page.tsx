@@ -385,6 +385,19 @@ export default function Dashboard() {
     fetchConversations();
   }, [fetchConversations]);
 
+  // Silent polling fallback (every 3s while tab is visible) so new incoming messages
+  // and AI replies appear automatically even if Supabase Realtime WebSocket drops.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchConversations();
+      if (selectedIdRef.current) {
+        fetchMessages(selectedIdRef.current);
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [fetchConversations, fetchMessages]);
+
   useEffect(() => {
     if (!selectedId) return;
     setMessagesLoading(true);
