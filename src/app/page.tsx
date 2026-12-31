@@ -150,6 +150,7 @@ export default function Dashboard() {
   const [convoSearchQuery, setConvoSearchQuery] = useState("");
   const [contactInfoOpen, setContactInfoOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
@@ -159,6 +160,8 @@ export default function Dashboard() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
+  const prevConvoUpdatedRef = useRef<Record<string, string> | null>(null);
+  const lastNotifiedMsgIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -177,10 +180,94 @@ export default function Dashboard() {
       if (savedTheme === "light" || savedTheme === "dark") {
         setTheme(savedTheme);
       }
+      const savedNotif = localStorage.getItem("wa_notifications");
+      if (savedNotif === "false") {
+        setNotificationsEnabled(false);
+      }
     } catch {
       // Ignore storage errors
     }
   }, []);
+
+  const playNotificationSound = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } catch {
+      // Ignore audio autoplay restrictions
+    }
+  }, []);
+
+  const triggerNotification = useCallback(
+    (title: string, body: string, conversationId: string, msgId?: string) => {
+      if (!notificationsEnabled) return;
+      if (msgId && lastNotifiedMsgIdRef.current === msgId) return;
+      if (msgId) lastNotifiedMsgIdRef.current = msgId;
+
+      playNotificationSound();
+
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted" &&
+        (document.hidden || selectedIdRef.current !== conversationId)
+      ) {
+        try {
+          const notif = new Notification(title, {
+            body: body.slice(0, 120),
+            tag: conversationId,
+          });
+          notif.onclick = () => {
+            window.focus();
+            setSelectedId(conversationId);
+            notif.close();
+          };
+        } catch {
+          // Ignore notification errors
+        }
+      }
+    },
+    [notificationsEnabled, playNotificationSound]
+  );
+
+  async function toggleNotifications() {
+    if (!notificationsEnabled) {
+      setNotificationsEnabled(true);
+      try {
+        localStorage.setItem("wa_notifications", "true");
+        if ("Notification" in window && Notification.permission === "default") {
+          await Notification.requestPermission();
+        }
+      } catch {
+        // Ignore
+      }
+      showToastMessage("Desktop & sound notifications enabled");
+    } else {
+      setNotificationsEnabled(false);
+      try {
+        localStorage.setItem("wa_notifications", "false");
+      } catch {
+        // Ignore
+      }
+      showToastMessage("Notifications muted");
+    }
+  }
 
   // Close popovers and menus on Escape key
   useEffect(() => {
@@ -337,6 +424,13 @@ export default function Dashboard() {
     [unreadCounts]
   );
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title =
+        totalUnread > 0 ? `(${totalUnread}) WhatsApp AI Agent` : "WhatsApp AI Agent";
+    }
+  }, [totalUnread]);
+
   const visibleConversations = useMemo(() => {
     const query = search.trim().toLowerCase();
     return conversations.filter((chat) => {
@@ -362,14 +456,45 @@ export default function Dashboard() {
       const response = await fetch("/api/conversations");
       const data: unknown = await response.json();
       if (!response.ok || !Array.isArray(data)) throw new Error("Could not load chats");
-      setConversations(data as ConversationWithLastMessage[]);
+      const list = data as ConversationWithLastMessage[];
+
+      // Detect newly updated chats during polling so notifications & unread badges work even without Realtime
+      if (prevConvoUpdatedRef.current !== null) {
+        for (const chat of list) {
+          const prevUpdated = prevConvoUpdatedRef.current[chat.id];
+          if (
+            prevUpdated !== chat.updated_at &&
+            chat.id !== selectedIdRef.current &&
+            chat.last_message
+          ) {
+            setUnreadCounts((prev) => ({
+              ...prev,
+              [chat.id]: (prev[chat.id] || 0) + 1,
+            }));
+            triggerNotification(
+              chat.name || chat.phone,
+              chat.last_message,
+              chat.id,
+              `${chat.id}-${chat.updated_at}`
+            );
+          }
+        }
+      }
+
+      const nextMap: Record<string, string> = {};
+      for (const chat of list) {
+        nextMap[chat.id] = chat.updated_at;
+      }
+      prevConvoUpdatedRef.current = nextMap;
+
+      setConversations(list);
       setConversationsError(null);
     } catch {
       setConversationsError("Could not load chats. Check your connection and try again.");
     } finally {
       setConversationsLoading(false);
     }
-  }, []);
+  }, [triggerNotification]);
 
   const fetchMessages = useCallback(async (conversationId: string) => {
     try {
@@ -472,6 +597,14 @@ export default function Dashboard() {
         { event: "INSERT", schema: "public", table: "messages" },
         (payload) => {
           const message = payload.new as Message;
+          if (message.role === "user") {
+            triggerNotification(
+              "New WhatsApp message",
+              message.content,
+              message.conversation_id,
+              message.id
+            );
+          }
           if (message.conversation_id === selectedIdRef.current) {
             setMessages((previous) =>
               previous.some((item) => item.id === message.id)
@@ -649,6 +782,15 @@ export default function Dashboard() {
             <ChatIcon name="robot" size={19} />
             <span className="wa-rail-ai-dot" />
           </div>
+          <button
+            className={`wa-rail-btn${notificationsEnabled ? " active" : ""}`}
+            type="button"
+            aria-label={notificationsEnabled ? "Mute notifications" : "Enable notifications"}
+            onClick={toggleNotifications}
+            title={notificationsEnabled ? "Notifications on" : "Notifications muted"}
+          >
+            <ChatIcon name="bell" size={19} />
+          </button>
           <button
             className="wa-rail-btn"
             type="button"
