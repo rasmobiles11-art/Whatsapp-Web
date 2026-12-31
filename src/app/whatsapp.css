@@ -40,6 +40,12 @@
   outline-offset: 2px;
 }
 
+.wa-shell .wa-composer-textarea:focus-visible,
+.wa-shell .wa-search-box input:focus-visible,
+.wa-shell .wa-convo-search input:focus-visible {
+  outline: none;
+}
+
 /* Scrollbar styling */
 .wa-shell ::-webkit-scrollbar {
   width: 6px;
