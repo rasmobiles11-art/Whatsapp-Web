@@ -26,7 +26,20 @@ export async function POST(
   }
 
   // Send via WhatsApp
-  await sendWhatsAppMessage(conversation.phone, message);
+  const sendRes = await sendWhatsAppMessage(conversation.phone, message);
+  if (sendRes?.error) {
+    return Response.json(
+      {
+        error:
+          sendRes.error.message ||
+          sendRes.error.error_data?.details ||
+          "WhatsApp API error",
+      },
+      { status: 502 }
+    );
+  }
+
+  const whatsappMsgId = sendRes?.messages?.[0]?.id || null;
 
   // Store in DB
   const { data: msg, error: msgError } = await supabase
@@ -35,6 +48,7 @@ export async function POST(
       conversation_id: id,
       role: "assistant",
       content: message,
+      whatsapp_msg_id: whatsappMsgId,
     })
     .select()
     .single();

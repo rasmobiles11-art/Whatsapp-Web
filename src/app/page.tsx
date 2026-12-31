@@ -167,7 +167,12 @@ export default function Dashboard() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem("wa_favorites");
-      if (saved) setFavorites(JSON.parse(saved));
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setFavorites(parsed.filter((item): item is string => typeof item === "string"));
+        }
+      }
       const savedTheme = localStorage.getItem("wa_theme");
       if (savedTheme === "light" || savedTheme === "dark") {
         setTheme(savedTheme);
@@ -175,6 +180,20 @@ export default function Dashboard() {
     } catch {
       // Ignore storage errors
     }
+  }, []);
+
+  // Close popovers and menus on Escape key
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setEmojiPickerOpen(false);
+        setAttachMenuOpen(false);
+        setSidebarMenuOpen(false);
+        setChatMenuOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   function toggleTheme() {
@@ -358,7 +377,13 @@ export default function Dashboard() {
       const data: unknown = await response.json();
       if (selectedIdRef.current !== conversationId) return;
       if (!response.ok || !Array.isArray(data)) throw new Error("Could not load messages");
-      setMessages(data as Message[]);
+      const serverMessages = data as Message[];
+      setMessages((prev) => {
+        const pendingTemp = prev.filter(
+          (m) => m.id.startsWith("temp-") && m.conversation_id === conversationId
+        );
+        return pendingTemp.length > 0 ? [...serverMessages, ...pendingTemp] : serverMessages;
+      });
       setMessagesError(null);
     } catch {
       if (selectedIdRef.current !== conversationId) return;
@@ -416,9 +441,19 @@ export default function Dashboard() {
     fetchMessages(selectedId);
   }, [selectedId, fetchMessages]);
 
+  const prevMessageCountRef = useRef(0);
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, sending]);
+    const grew = messages.length > prevMessageCountRef.current;
+    prevMessageCountRef.current = messages.length;
+    if (!grew && !sending) return;
+
+    const el = canvasRef.current;
+    const nearBottom =
+      !el || el.scrollHeight - el.scrollTop - el.clientHeight < 240;
+    if (nearBottom || sending) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length, sending]);
 
   // Auto-resize composer textarea
   useEffect(() => {
