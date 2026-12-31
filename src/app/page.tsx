@@ -745,9 +745,16 @@ export default function Dashboard() {
           )}
 
           {conversationsLoading ? (
-            <div className="wa-state-box" role="status">
-              <span className="wa-spinner" />
-              <span>Loading chats…</span>
+            <div className="wa-skeleton-list" role="status" aria-label="Loading chats">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <div key={i} className="wa-skeleton-row">
+                  <span className="wa-skeleton-avatar" />
+                  <div className="wa-skeleton-lines">
+                    <span className="wa-skeleton-line short" />
+                    <span className="wa-skeleton-line long" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : visibleConversations.length === 0 && !conversationsError ? (
             <div className="wa-state-box">
