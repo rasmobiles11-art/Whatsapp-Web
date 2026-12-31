@@ -689,7 +689,12 @@ export default function Dashboard() {
       <BroadcastModal
         isOpen={isBroadcastOpen}
         onClose={() => setIsBroadcastOpen(false)}
-        onBroadcastComplete={fetchConversations}
+        onBroadcastComplete={() => {
+          fetchConversations();
+          if (selectedId) {
+            fetchMessages(selectedId);
+          }
+        }}
       />
     </main>
   );
