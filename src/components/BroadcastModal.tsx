@@ -24,16 +24,10 @@ interface BroadcastModalProps {
 }
 
 const LANGUAGE_OPTIONS = [
-  { code: "en_US", label: "English (US) — en_US" },
   { code: "en", label: "English — en" },
+  { code: "en_US", label: "English (US) — en_US" },
   { code: "en_GB", label: "English (UK) — en_GB" },
   { code: "hi", label: "Hindi — hi" },
-  { code: "es", label: "Spanish — es" },
-  { code: "fr", label: "French — fr" },
-  { code: "de", label: "German — de" },
-  { code: "pt_BR", label: "Portuguese (BR) — pt_BR" },
-  { code: "ar", label: "Arabic — ar" },
-  { code: "id", label: "Indonesian — id" },
 ];
 
 export default function BroadcastModal({
