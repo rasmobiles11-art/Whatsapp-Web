@@ -4,10 +4,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import BroadcastModal from "@/components/BroadcastModal";
 import ChatIcon from "@/components/ChatIcon";
+import EmojiPickerPopover from "@/components/EmojiPickerPopover";
 import type { ConversationWithLastMessage, Message } from "@/lib/types";
 import "./whatsapp.css";
 
-type ChatFilter = "all" | "agent" | "human";
+type ChatFilter = "all" | "unread" | "favorites" | "agent" | "human";
+
+const AVATAR_COLORS = [
+  "#00a884",
+  "#1f7aec",
+  "#7c3aed",
+  "#d97706",
+  "#db2777",
+  "#0891b2",
+  "#059669",
+  "#e11d48",
+];
+
+function getAvatarColor(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
 
 function formatTime(date: string) {
   return new Date(date).toLocaleTimeString([], {
@@ -20,6 +40,9 @@ function formatConversationTime(date: string) {
   const value = new Date(date);
   const today = new Date();
   if (value.toDateString() === today.toDateString()) return formatTime(date);
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (value.toDateString() === yesterday.toDateString()) return "Yesterday";
   return value.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
@@ -36,20 +59,60 @@ function formatMessageDate(date: string) {
   });
 }
 
-function Avatar({ name, phone, large = false }: {
+function isRecentlyActive(updatedAt: string) {
+  return Date.now() - new Date(updatedAt).getTime() < 5 * 60 * 1000;
+}
+
+function Avatar({
+  name,
+  phone,
+  small = false,
+  online = false,
+}: {
   name: string | null;
   phone: string;
-  large?: boolean;
+  small?: boolean;
+  online?: boolean;
 }) {
   const label = name?.trim() || phone;
   const initials = name?.trim()
-    ? name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
+    ? name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0])
+        .join("")
+        .toUpperCase()
     : phone.slice(-2);
+  const bg = getAvatarColor(label);
 
   return (
-    <span className={`chat-avatar${large ? " chat-avatar-large" : ""}`} aria-label={label}>
-      {initials}
+    <span className="wa-avatar-wrap">
+      <span
+        className={`wa-avatar${small ? " sm" : ""}`}
+        style={{ backgroundColor: bg }}
+        aria-label={label}
+      >
+        {initials}
+      </span>
+      {online && <span className="wa-online-dot" title="Recently active" />}
     </span>
+  );
+}
+
+function renderHighlightedText(text: string, query: string) {
+  const q = query.trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+  return parts.map((part, idx) =>
+    part.toLowerCase() === q.toLowerCase() ? (
+      <mark key={idx} className="wa-search-highlight">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
   );
 }
 
@@ -66,23 +129,67 @@ export default function Dashboard() {
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ChatFilter>("all");
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [favorites, setFavorites] = useState<string[]>([]);
+
   const [conversationsLoading, setConversationsLoading] = useState(true);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [convoSearchOpen, setConvoSearchOpen] = useState(false);
+  const [convoSearchQuery, setConvoSearchQuery] = useState("");
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [changingMode, setChangingMode] = useState(false);
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+
+  // Load persisted favorites
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("wa_favorites");
+      if (saved) setFavorites(JSON.parse(saved));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  function showToastMessage(msg: string) {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  }
+
+  function toggleFavorite(id: string) {
+    setFavorites((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem("wa_favorites", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+    setChatMenuOpen(false);
+  }
 
   function formatPhone(phone: string) {
     return phone.startsWith("+") ? phone : `+${phone}`;
@@ -188,15 +295,30 @@ export default function Dashboard() {
   }
 
   const selected = conversations.find((chat) => chat.id === selectedId);
+  const totalUnread = useMemo(
+    () => Object.values(unreadCounts).reduce((sum, count) => sum + count, 0),
+    [unreadCounts]
+  );
+
   const visibleConversations = useMemo(() => {
     const query = search.trim().toLowerCase();
     return conversations.filter((chat) => {
-      if (filter !== "all" && chat.mode !== filter) return false;
+      if (filter === "agent" && chat.mode !== "agent") return false;
+      if (filter === "human" && chat.mode !== "human") return false;
+      if (filter === "unread" && !(unreadCounts[chat.id] > 0)) return false;
+      if (filter === "favorites" && !favorites.includes(chat.id)) return false;
       if (!query) return true;
-      return [chat.name, chat.phone, chat.last_message]
-        .some((value) => value?.toLowerCase().includes(query));
+      return [chat.name, chat.phone, chat.last_message].some((value) =>
+        value?.toLowerCase().includes(query)
+      );
     });
-  }, [conversations, filter, search]);
+  }, [conversations, filter, search, unreadCounts, favorites]);
+
+  const matchingMessagesCount = useMemo(() => {
+    const q = convoSearchQuery.trim().toLowerCase();
+    if (!q) return 0;
+    return messages.filter((m) => m.content.toLowerCase().includes(q)).length;
+  }, [messages, convoSearchQuery]);
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -251,12 +373,29 @@ export default function Dashboard() {
     setMessages([]);
     setMessagesError(null);
     setActionError(null);
+    setConvoSearchOpen(false);
+    setConvoSearchQuery("");
+    setChatMenuOpen(false);
+    setUnreadCounts((prev) => {
+      if (!prev[selectedId]) return prev;
+      const next = { ...prev };
+      delete next[selectedId];
+      return next;
+    });
     fetchMessages(selectedId);
   }, [selectedId, fetchMessages]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, sending]);
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 110)}px`;
+  }, [input]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -267,9 +406,17 @@ export default function Dashboard() {
         { event: "INSERT", schema: "public", table: "messages" },
         (payload) => {
           const message = payload.new as Message;
-          if (message.conversation_id === selectedId) {
-            setMessages((previous) => previous.some((item) => item.id === message.id)
-              ? previous : [...previous, message]);
+          if (message.conversation_id === selectedIdRef.current) {
+            setMessages((previous) =>
+              previous.some((item) => item.id === message.id)
+                ? previous
+                : [...previous, message]
+            );
+          } else if (message.role === "user") {
+            setUnreadCounts((prev) => ({
+              ...prev,
+              [message.conversation_id]: (prev[message.conversation_id] || 0) + 1,
+            }));
           }
           fetchConversations();
         }
@@ -284,7 +431,7 @@ export default function Dashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [selectedId, fetchConversations, supabase]);
+  }, [fetchConversations, supabase]);
 
   async function toggleMode() {
     if (!selected || changingMode) return;
@@ -298,9 +445,16 @@ export default function Dashboard() {
         body: JSON.stringify({ mode: nextMode }),
       });
       if (!response.ok) throw new Error("Could not change reply mode");
-      setConversations((previous) => previous.map((chat) =>
-        chat.id === selected.id ? { ...chat, mode: nextMode } : chat
-      ));
+      setConversations((previous) =>
+        previous.map((chat) =>
+          chat.id === selected.id ? { ...chat, mode: nextMode } : chat
+        )
+      );
+      showToastMessage(
+        nextMode === "human"
+          ? "Human takeover active — AI replies paused for this chat"
+          : "AI Agent active — automated replies resumed"
+      );
     } catch {
       setActionError("Reply mode could not be changed. Please try again.");
     } finally {
@@ -324,6 +478,8 @@ export default function Dashboard() {
     };
 
     setInput("");
+    setEmojiPickerOpen(false);
+    setAttachMenuOpen(false);
     setActionError(null);
     setMessages((prev) => [...prev, optimisticMsg]);
     setSending(true);
@@ -354,226 +510,577 @@ export default function Dashboard() {
     }
   }
 
+  function handleCanvasScroll() {
+    const el = canvasRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 180);
+  }
+
+  function handleEmojiSelect(emoji: string) {
+    setInput((prev) => prev + emoji);
+    textareaRef.current?.focus();
+  }
+
   return (
-    <main className={`whatsapp-shell${selected ? " mobile-chat-open" : ""}`}>
-      <nav className="utility-rail" aria-label="Main navigation">
-        <div className="rail-top">
-          <div className="rail-brand" aria-hidden="true"><ChatIcon name="chat" size={21} /></div>
-          <button className="rail-button active" type="button" aria-label="Chats" aria-current="page"
-            onClick={() => setSelectedId(null)} title="Chats">
-            <ChatIcon name="chat" size={23} />
+    <main className={`wa-shell${selected ? " mobile-chat-open" : ""}`}>
+      {/* Left Utility Rail */}
+      <nav className="wa-rail" aria-label="Main navigation">
+        <div className="wa-rail-top">
+          <div className="wa-rail-logo" title="WhatsApp AI Agent">
+            <ChatIcon name="whatsapp" size={22} />
+          </div>
+          <button
+            className="wa-rail-btn active"
+            type="button"
+            aria-label="Chats"
+            onClick={() => setSelectedId(null)}
+            title="Chats"
+          >
+            <ChatIcon name="chat" size={21} />
+            {totalUnread > 0 && (
+              <span className="wa-rail-badge">{totalUnread > 99 ? "99+" : totalUnread}</span>
+            )}
           </button>
-          <button className="rail-button" type="button" aria-label="Broadcast"
-            onClick={() => setIsBroadcastOpen(true)} title="Broadcast">
-            <ChatIcon name="broadcast" size={23} />
+          <button
+            className="wa-rail-btn"
+            type="button"
+            aria-label="Broadcast & Templates"
+            onClick={() => setIsBroadcastOpen(true)}
+            title="Broadcast & Templates"
+          >
+            <ChatIcon name="broadcast" size={21} />
+          </button>
+          <button
+            className="wa-rail-btn"
+            type="button"
+            aria-label="Favorites"
+            onClick={() => setFilter(filter === "favorites" ? "all" : "favorites")}
+            title="Starred / Favorites"
+          >
+            <ChatIcon name="star" size={20} />
           </button>
         </div>
-        <div className="rail-bottom">
-          <span className="rail-profile" title="WhatsApp AI Agent">WA</span>
+
+        <div className="wa-rail-bottom">
+          <div
+            className="wa-rail-ai-status"
+            title="AI Agent Online"
+          >
+            <ChatIcon name="robot" size={19} />
+            <span className="wa-rail-ai-dot" />
+          </div>
+          <button
+            className="wa-rail-btn"
+            type="button"
+            aria-label="Refresh conversations"
+            onClick={fetchConversations}
+            title="Refresh"
+          >
+            <ChatIcon name="refresh" size={19} />
+          </button>
+          <span className="wa-rail-avatar" title="Phone King · WhatsApp Business">
+            PK
+          </span>
         </div>
       </nav>
 
-      <aside className="conversation-panel" aria-label="Conversations">
-        <div className="conversation-header">
-          <div className="conversation-heading">
-            <div>
+      {/* Left Sidebar: Chat List */}
+      <aside className="wa-sidebar" aria-label="Conversations">
+        <div className="wa-sidebar-header">
+          <div className="wa-sidebar-top">
+            <div className="wa-sidebar-title-wrap">
               <h1>Chats</h1>
-              <p>WhatsApp AI Agent <span className="heading-dot">·</span> {conversations.length} conversation{conversations.length === 1 ? "" : "s"}</p>
+              <span className="wa-sidebar-brand-tag">AI Agent</span>
             </div>
-            <button className="icon-button new-broadcast" type="button" onClick={() => setIsBroadcastOpen(true)}
-              aria-label="New broadcast" title="New broadcast">
-              <ChatIcon name="broadcast" size={21} />
-            </button>
+            <div className="wa-sidebar-actions">
+              <button
+                className="wa-icon-btn"
+                type="button"
+                onClick={() => setIsBroadcastOpen(true)}
+                aria-label="New chat or broadcast"
+                title="New chat / Broadcast"
+              >
+                <ChatIcon name="newChat" size={20} />
+              </button>
+              <button
+                className="wa-icon-btn"
+                type="button"
+                onClick={() => setSidebarMenuOpen((prev) => !prev)}
+                aria-label="More options"
+                title="Menu"
+              >
+                <ChatIcon name="menu" size={20} />
+              </button>
+              {sidebarMenuOpen && (
+                <div className="wa-dropdown" role="menu">
+                  <button
+                    type="button"
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      setSidebarMenuOpen(false);
+                      setIsBroadcastOpen(true);
+                    }}
+                  >
+                    <ChatIcon name="broadcast" size={16} />
+                    <span>New broadcast</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      setUnreadCounts({});
+                      setSidebarMenuOpen(false);
+                      showToastMessage("All chats marked as read");
+                    }}
+                  >
+                    <ChatIcon name="doubleCheck" size={16} />
+                    <span>Mark all as read</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      setSidebarMenuOpen(false);
+                      fetchConversations();
+                    }}
+                  >
+                    <ChatIcon name="refresh" size={16} />
+                    <span>Refresh chats</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-          <label className="chat-search">
-            <ChatIcon name="search" size={19} />
-            <input value={search} onChange={(event) => setSearch(event.target.value)}
-              type="search" placeholder="Search chats" aria-label="Search chats" />
+
+          <label className="wa-search-box">
+            <ChatIcon name="search" size={17} />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              type="search"
+              placeholder="Search or start new chat"
+              aria-label="Search chats"
+            />
           </label>
-          <div className="chat-filters" aria-label="Filter chats">
-            {([
-              ["all", "All"],
-              ["agent", "AI"],
-              ["human", "Human"],
-            ] as const).map(([value, label]) => (
-              <button key={value} type="button"
-                className={`filter-chip${filter === value ? " selected" : ""}`}
-                aria-pressed={filter === value} onClick={() => setFilter(value)}>
-                {label}
+
+          <div className="wa-filters" aria-label="Filter chats">
+            {(
+              [
+                ["all", "All"],
+                ["unread", "Unread"],
+                ["favorites", "Favorites"],
+                ["agent", "AI"],
+                ["human", "Human"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`wa-filter-chip${filter === value ? " selected" : ""}`}
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+              >
+                <span>{label}</span>
+                {value === "unread" && totalUnread > 0 && (
+                  <span className="wa-filter-count">{totalUnread}</span>
+                )}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="conversation-list">
+        <div className="wa-chat-list">
           {conversationsError && (
-            <div className="list-error" role="alert">
+            <div className="wa-state-box" role="alert">
               <span>{conversationsError}</span>
-              <button type="button" onClick={fetchConversations} aria-label="Retry loading chats">
-                <ChatIcon name="refresh" size={17} />
+              <button
+                type="button"
+                onClick={fetchConversations}
+                className="wa-filter-chip selected"
+              >
+                Retry
               </button>
             </div>
           )}
+
           {conversationsLoading ? (
-            <div className="list-state" role="status"><span className="loading-ring" />Loading chats…</div>
+            <div className="wa-state-box" role="status">
+              <span className="wa-spinner" />
+              <span>Loading chats…</span>
+            </div>
           ) : visibleConversations.length === 0 && !conversationsError ? (
-            <div className="list-empty">
-              <span className="list-empty-icon"><ChatIcon name={search || filter !== "all" ? "search" : "chat"} size={27} /></span>
-              <strong>{search || filter !== "all" ? "No matching chats" : "No conversations yet"}</strong>
-              <p>{search || filter !== "all" ? "Try a different search or filter." : "Your conversations will appear here when someone messages you."}</p>
+            <div className="wa-state-box">
+              <ChatIcon name={search || filter !== "all" ? "search" : "chat"} size={28} />
+              <strong>
+                {search || filter !== "all" ? "No matching chats" : "No conversations yet"}
+              </strong>
+              <span>
+                {search || filter !== "all"
+                  ? "Try clearing your search or switching filters."
+                  : "Incoming customer messages will appear here in real time."}
+              </span>
             </div>
           ) : (
-            visibleConversations.map((chat) => (
-              <button key={chat.id} type="button"
-                className={`conversation-row${selectedId === chat.id ? " selected" : ""}`}
-                onClick={() => setSelectedId(chat.id)}
-                aria-current={selectedId === chat.id ? "true" : undefined}>
-                <Avatar name={chat.name} phone={chat.phone} />
-                <span className="conversation-row-main">
-                  <span className="conversation-row-top">
-                    <span className="conversation-name">{chat.name || chat.phone}</span>
-                    <time>{formatConversationTime(chat.updated_at)}</time>
-                  </span>
-                  <span className="conversation-row-bottom">
-                    <span className="conversation-preview">{formatPreview(chat.last_message, chat.phone)}</span>
-                    <span className={`mode-indicator ${chat.mode}`} title={chat.mode === "agent" ? "AI replies" : "Human replies"}>
-                      {chat.mode === "agent" ? "AI" : "You"}
+            visibleConversations.map((chat) => {
+              const unread = unreadCounts[chat.id] || 0;
+              const isFav = favorites.includes(chat.id);
+              const online = isRecentlyActive(chat.updated_at);
+              return (
+                <button
+                  key={chat.id}
+                  type="button"
+                  className={`wa-chat-row${selectedId === chat.id ? " selected" : ""}`}
+                  onClick={() => setSelectedId(chat.id)}
+                  aria-current={selectedId === chat.id ? "true" : undefined}
+                >
+                  <Avatar name={chat.name} phone={chat.phone} online={online} />
+                  <span className="wa-chat-meta">
+                    <span className="wa-chat-row-top">
+                      <span className="wa-chat-name">{chat.name || formatPhone(chat.phone)}</span>
+                      <time className={`wa-chat-time${unread > 0 ? " unread" : ""}`}>
+                        {formatConversationTime(chat.updated_at)}
+                      </time>
+                    </span>
+                    <span className="wa-chat-row-bottom">
+                      <span className="wa-chat-preview-wrap">
+                        <span className="wa-chat-preview">
+                          {formatPreview(chat.last_message, chat.phone)}
+                        </span>
+                      </span>
+                      <span className="wa-chat-badges">
+                        {isFav && (
+                          <span title="Favorite" style={{ color: "#facc15", display: "inline-flex" }}>
+                            <ChatIcon name="star" size={12} />
+                          </span>
+                        )}
+                        <span
+                          className={`wa-mode-pill ${chat.mode}`}
+                          title={chat.mode === "agent" ? "AI Agent active" : "Human takeover"}
+                        >
+                          {chat.mode === "agent" ? "AI" : "Human"}
+                        </span>
+                        {unread > 0 && <span className="wa-unread-badge">{unread}</span>}
+                      </span>
                     </span>
                   </span>
-                </span>
-              </button>
-            ))
+                </button>
+              );
+            })
           )}
         </div>
-        <div className="conversation-footer"><ChatIcon name="lock" size={12} /> Manage chats and broadcasts in one place</div>
+
+        <div className="wa-sidebar-footer">
+          <ChatIcon name="lock" size={12} />
+          <span>WhatsApp Business Cloud API · {conversations.length} chats</span>
+        </div>
       </aside>
 
-      <section className="chat-panel" aria-label={selected ? `Chat with ${selected.name || selected.phone}` : "Chat"}>
+      {/* Main Chat Window */}
+      <section
+        className="wa-chat-panel"
+        aria-label={selected ? `Chat with ${selected.name || selected.phone}` : "Chat"}
+      >
+        {toast && (
+          <div className="wa-toast" role="status">
+            <span>{toast}</span>
+          </div>
+        )}
+
         {!selected ? (
-          <div className="welcome-panel">
-            <div className="welcome-content">
-              <div className="welcome-illustration" aria-hidden="true">
-                <div className="welcome-phone">
-                  <span className="phone-top" />
-                  <span className="phone-message one" />
-                  <span className="phone-message two" />
-                  <span className="phone-message three" />
-                  <span className="phone-bottom" />
-                </div>
-                <span className="welcome-bubble"><ChatIcon name="chat" size={31} /></span>
-              </div>
-              <h2>WhatsApp AI Agent</h2>
-              <p>Select a conversation to view messages and reply from here.</p>
-              <span className="welcome-rule" />
-              <small>Stay close to every conversation.</small>
+          <div className="wa-welcome">
+            <div className="wa-welcome-badge">
+              <ChatIcon name="whatsapp" size={38} />
             </div>
-            <div className="welcome-footer">Your messages appear here when you select a chat</div>
+            <h2>WhatsApp AI Agent</h2>
+            <p>
+              Select a conversation from the left to view messages, switch between automated AI
+              replies and human takeover, or send a template broadcast.
+            </p>
+            <button
+              type="button"
+              className="wa-welcome-cta"
+              onClick={() => setIsBroadcastOpen(true)}
+            >
+              <ChatIcon name="newChat" size={17} />
+              <span>Start New Chat / Broadcast</span>
+            </button>
+            <div className="wa-welcome-footer">
+              <ChatIcon name="lock" size={13} />
+              <span>Connected to WhatsApp Cloud API &amp; Supabase Realtime</span>
+            </div>
           </div>
         ) : (
           <>
-            <header className="chat-header">
-              <div className="chat-contact">
-                <button type="button" className="icon-button chat-back" onClick={() => setSelectedId(null)}
-                  aria-label="Back to chats"><ChatIcon name="back" size={22} /></button>
-                <Avatar name={selected.name} phone={selected.phone} large />
-                <div className="chat-contact-info">
+            <header className="wa-chat-header">
+              <div className="wa-chat-contact">
+                <button
+                  type="button"
+                  className="wa-icon-btn wa-back-btn"
+                  onClick={() => setSelectedId(null)}
+                  aria-label="Back to chats"
+                >
+                  <ChatIcon name="back" size={20} />
+                </button>
+                <Avatar
+                  name={selected.name}
+                  phone={selected.phone}
+                  small
+                  online={isRecentlyActive(selected.updated_at)}
+                />
+                <div className="wa-chat-contact-info">
                   <h2>{selected.name || formatPhone(selected.phone)}</h2>
-                  <p>{formatPhone(selected.phone)}</p>
+                  <p className="wa-chat-contact-sub">
+                    {isRecentlyActive(selected.updated_at) ? (
+                      <span className="online-text">online</span>
+                    ) : (
+                      <span>last seen {formatConversationTime(selected.updated_at)}</span>
+                    )}{" "}
+                    · {formatPhone(selected.phone)}
+                  </p>
                 </div>
               </div>
-              <button type="button" className={`mode-toggle ${selected.mode}`} onClick={toggleMode}
-                disabled={changingMode} title="Switch who replies to this chat">
-                <ChatIcon name={selected.mode === "agent" ? "robot" : "person"} size={17} />
-                <span>{selected.mode === "agent" ? "AI replies" : "Human replies"}</span>
-              </button>
+
+              <div className="wa-chat-header-actions">
+                <button
+                  type="button"
+                  className={`wa-takeover-btn ${selected.mode}`}
+                  onClick={toggleMode}
+                  disabled={changingMode}
+                  title={
+                    selected.mode === "agent"
+                      ? "AI is replying — click for Human Takeover"
+                      : "Human mode active — click to resume AI Agent"
+                  }
+                >
+                  <ChatIcon name={selected.mode === "agent" ? "robot" : "person"} size={15} />
+                  <span className="wa-takeover-label">
+                    {selected.mode === "agent" ? "AI Active · Takeover" : "Human Mode · Resume AI"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="wa-icon-btn"
+                  onClick={() =>
+                    showToastMessage(`Voice call (${formatPhone(selected.phone)}) — use WhatsApp mobile for calls`)
+                  }
+                  aria-label="Voice call"
+                  title="Voice call"
+                >
+                  <ChatIcon name="phone" size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="wa-icon-btn"
+                  onClick={() =>
+                    showToastMessage(`Video call (${formatPhone(selected.phone)}) — use WhatsApp mobile for calls`)
+                  }
+                  aria-label="Video call"
+                  title="Video call"
+                >
+                  <ChatIcon name="video" size={19} />
+                </button>
+
+                <button
+                  type="button"
+                  className={`wa-icon-btn${convoSearchOpen ? " active" : ""}`}
+                  onClick={() => {
+                    setConvoSearchOpen((prev) => !prev);
+                    setConvoSearchQuery("");
+                  }}
+                  aria-label="Search in conversation"
+                  title="Search messages"
+                >
+                  <ChatIcon name="search" size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  className="wa-icon-btn"
+                  onClick={() => setChatMenuOpen((prev) => !prev)}
+                  aria-label="Chat menu"
+                  title="Menu"
+                >
+                  <ChatIcon name="menu" size={19} />
+                </button>
+
+                {chatMenuOpen && (
+                  <div className="wa-dropdown" role="menu">
+                    <button
+                      type="button"
+                      className="wa-dropdown-item"
+                      onClick={() => toggleFavorite(selected.id)}
+                    >
+                      <ChatIcon name="star" size={16} />
+                      <span>
+                        {favorites.includes(selected.id)
+                          ? "Remove from Favorites"
+                          : "Add to Favorites"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wa-dropdown-item"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        toggleMode();
+                      }}
+                    >
+                      <ChatIcon name={selected.mode === "agent" ? "person" : "robot"} size={16} />
+                      <span>
+                        {selected.mode === "agent"
+                          ? "Switch to Human Takeover"
+                          : "Resume AI Agent"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wa-dropdown-item"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        fetchMessages(selected.id);
+                      }}
+                    >
+                      <ChatIcon name="refresh" size={16} />
+                      <span>Refresh messages</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </header>
 
-            <div className="message-canvas">
-              <div className="message-stream">
+            {convoSearchOpen && (
+              <div className="wa-convo-search">
+                <ChatIcon name="search" size={16} />
+                <input
+                  type="search"
+                  value={convoSearchQuery}
+                  onChange={(e) => setConvoSearchQuery(e.target.value)}
+                  placeholder="Search messages in this chat…"
+                  autoFocus
+                />
+                {convoSearchQuery.trim() && (
+                  <span className="wa-convo-search-count">
+                    {matchingMessagesCount} match{matchingMessagesCount === 1 ? "" : "es"}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="wa-icon-btn"
+                  onClick={() => {
+                    setConvoSearchOpen(false);
+                    setConvoSearchQuery("");
+                  }}
+                  aria-label="Close search"
+                >
+                  <ChatIcon name="close" size={16} />
+                </button>
+              </div>
+            )}
+
+            <div className="wa-canvas" ref={canvasRef} onScroll={handleCanvasScroll}>
+              <div className="wa-stream">
                 {messagesLoading ? (
-                  <div className="canvas-status" role="status"><span className="loading-ring" />Loading messages…</div>
+                  <div className="wa-state-box" role="status">
+                    <span className="wa-spinner" />
+                    <span>Loading messages…</span>
+                  </div>
                 ) : messagesError ? (
-                  <div className="canvas-status error" role="alert">
-                    {messagesError}
-                    <button type="button" onClick={() => fetchMessages(selected.id)}>Try again</button>
+                  <div className="wa-state-box" role="alert">
+                    <span>{messagesError}</span>
+                    <button
+                      type="button"
+                      onClick={() => fetchMessages(selected.id)}
+                      className="wa-filter-chip selected"
+                    >
+                      Try again
+                    </button>
                   </div>
                 ) : messages.length === 0 ? (
-                  <div className="canvas-status">No messages in this conversation yet.</div>
+                  <div className="wa-state-box">
+                    <span>No messages in this conversation yet.</span>
+                  </div>
                 ) : (
                   messages.map((message, index) => {
                     const previous = messages[index - 1];
-                    const showDate = !previous ||
-                      new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
+                    const showDate =
+                      !previous ||
+                      new Date(previous.created_at).toDateString() !==
+                        new Date(message.created_at).toDateString();
+                    const media = parseMediaContent(message.content);
+                    const isTemp = message.id.startsWith("temp-");
                     return (
                       <div key={message.id}>
-                        {showDate && <div className="message-date"><span>{formatMessageDate(message.created_at)}</span></div>}
-                        <div className={`message-line ${message.role === "user" ? "incoming" : "outgoing"}`}>
-                          <div className="message-bubble">
-                            {(() => {
-                              const media = parseMediaContent(message.content);
-                              if (!media) {
-                                return <span className="message-text">{message.content}</span>;
-                              }
-                              return (
-                                <div className="flex flex-col gap-1.5">
-                                  {media.type === "image" && (
-                                    <a href={media.url} target="_blank" rel="noopener noreferrer">
-                                      <img
-                                        src={media.url}
-                                        alt={media.name}
-                                        className="max-w-[280px] max-h-[320px] rounded-lg object-cover cursor-pointer"
-                                      />
-                                    </a>
-                                  )}
-                                  {media.type === "video" && (
-                                    <video
+                        {showDate && (
+                          <div className="wa-date-pill">
+                            <span>{formatMessageDate(message.created_at)}</span>
+                          </div>
+                        )}
+                        <div
+                          className={`wa-msg-row ${
+                            message.role === "user" ? "incoming" : "outgoing"
+                          }`}
+                        >
+                          <div className="wa-bubble">
+                            {!media ? (
+                              <span className="wa-msg-text">
+                                {renderHighlightedText(message.content, convoSearchQuery)}
+                              </span>
+                            ) : (
+                              <div className="flex flex-col gap-1.5">
+                                {media.type === "image" && (
+                                  <a href={media.url} target="_blank" rel="noopener noreferrer">
+                                    <img
                                       src={media.url}
-                                      controls
-                                      className="max-w-[280px] max-h-[320px] rounded-lg"
+                                      alt={media.name}
+                                      className="max-w-[280px] max-h-[320px] rounded-lg object-cover cursor-pointer"
                                     />
-                                  )}
-                                  {media.type === "audio" && (
-                                    <audio src={media.url} controls className="w-60 h-9" />
-                                  )}
-                                  {media.type === "document" && (
-                                    <a
-                                      href={media.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-black/20 hover:bg-black/30 transition-colors"
-                                    >
-                                      <span className="text-lg">📄</span>
-                                      <span className="text-xs underline truncate max-w-[200px]">
-                                        {media.name}
-                                      </span>
-                                    </a>
-                                  )}
-                                  {media.caption && (
-                                    <span className="message-text">{media.caption}</span>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                            <time className="message-time inline-flex items-center gap-1 ml-2 relative top-1 leading-none">
+                                  </a>
+                                )}
+                                {media.type === "video" && (
+                                  <video
+                                    src={media.url}
+                                    controls
+                                    className="max-w-[280px] max-h-[320px] rounded-lg"
+                                  />
+                                )}
+                                {media.type === "audio" && (
+                                  <audio src={media.url} controls className="w-60 h-9" />
+                                )}
+                                {media.type === "document" && (
+                                  <a
+                                    href={media.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-black/25 hover:bg-black/35 transition-colors"
+                                  >
+                                    <span className="text-lg">📄</span>
+                                    <span className="text-xs underline truncate max-w-[200px]">
+                                      {media.name}
+                                    </span>
+                                  </a>
+                                )}
+                                {media.caption && (
+                                  <span className="wa-msg-text">
+                                    {renderHighlightedText(media.caption, convoSearchQuery)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            <time className="wa-msg-meta">
                               <span>{formatTime(message.created_at)}</span>
                               {message.role === "assistant" && (
                                 <span
-                                  className={
-                                    message.id.startsWith("temp-")
-                                      ? "text-white/60 inline-flex items-center"
-                                      : "text-[#53bdeb] inline-flex items-center"
-                                  }
-                                  title={message.id.startsWith("temp-") ? "Sending" : "Delivered"}
+                                  className={isTemp ? "wa-tick-sending" : "wa-tick-read"}
+                                  title={isTemp ? "Sending" : "Delivered & Read"}
                                 >
-                                  {message.id.startsWith("temp-") ? (
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                                      <path d="M9.75 17.5a.997.997 0 0 1-.707-.293l-3.75-3.75a1 1 0 1 1 1.414-1.414L9.75 15.086l7.543-7.543a1 1 0 1 1 1.414 1.414l-8.25 8.25a.997.997 0 0 1-.707.293Z" />
-                                    </svg>
-                                  ) : (
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                                      <path d="M14.73 6.01a1 1 0 0 1 1.41-.15l.01.01a1 1 0 0 1 .15 1.41L7.6 18.01a1 1 0 0 1-.73.37h-.05c-.26 0-.52-.11-.71-.3l-4.03-4.09a.99.99 0 0 1 0-1.41.99.99 0 0 1 1.41 0l3.25 3.29 7.99-9.86Zm5.71.12a1 1 0 0 1 1.41-.15h-.01a1 1 0 0 1 .15 1.41l-8.41 10.45a1 1 0 0 1-.73.37h-.05a1 1 0 0 1-.71-.3l-1.36-1.26a.55.55 0 0 1-.02-.81l.56-.68c.21-.2.53-.21.75-.03l.71.58 7.71-9.58Z" />
-                                    </svg>
-                                  )}
+                                  <ChatIcon
+                                    name={isTemp ? "check" : "doubleCheck"}
+                                    size={15}
+                                  />
                                 </span>
                               )}
                             </time>
@@ -583,55 +1090,91 @@ export default function Dashboard() {
                     );
                   })
                 )}
+
+                {sending && (
+                  <div className="wa-msg-row outgoing">
+                    <div className="wa-bubble wa-typing-bubble" aria-label="Sending">
+                      <span className="wa-typing-dot" />
+                      <span className="wa-typing-dot" />
+                      <span className="wa-typing-dot" />
+                    </div>
+                  </div>
+                )}
+
                 <div ref={messagesEndRef} />
               </div>
             </div>
 
-            <div className="composer-wrap relative">
+            {showScrollBottom && (
+              <button
+                type="button"
+                className="wa-scroll-bottom"
+                onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })}
+                aria-label="Scroll to latest message"
+              >
+                <ChatIcon name="chevronDown" size={20} />
+              </button>
+            )}
+
+            {/* Message Composer */}
+            <div className="wa-composer-wrap">
               {actionError && (
-                <div className="composer-error flex items-center justify-between gap-2" role="alert">
+                <div className="wa-composer-error" role="alert">
                   <span>{actionError}</span>
-                  <button type="button" onClick={() => setActionError(null)} className="text-xs opacity-70 hover:opacity-100">✕</button>
+                  <button type="button" onClick={() => setActionError(null)}>
+                    ✕
+                  </button>
                 </div>
               )}
+
               {recording && (
-                <div className="text-xs text-red-400 px-3 pb-2 flex items-center gap-2 font-medium">
+                <div className="wa-recording-bar">
                   <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
                   <span>
                     Recording voice message ({Math.floor(recordingSeconds / 60)}:
-                    {String(recordingSeconds % 60).padStart(2, "0")}) — Click ■ to send
+                    {String(recordingSeconds % 60).padStart(2, "0")}) — Click stop to send
                   </span>
                 </div>
               )}
+
+              {emojiPickerOpen && <EmojiPickerPopover onSelect={handleEmojiSelect} />}
+
               {attachMenuOpen && (
-                <div className="absolute bottom-20 left-4 z-30 w-52 rounded-2xl bg-[#233138] border border-white/10 shadow-2xl py-2 flex flex-col">
+                <div className="wa-attach-menu" role="menu">
                   <button
                     type="button"
                     onClick={() => openFilePicker(".pdf,.doc,.docx,.xls,.xlsx,.txt")}
-                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                    className="wa-dropdown-item"
                   >
-                    <span className="w-7 h-7 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-sm">📄</span>
+                    <span>📄</span>
                     <span>Document</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openFilePicker("image/*,video/*")}
-                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                    className="wa-dropdown-item"
                   >
-                    <span className="w-7 h-7 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center text-sm">🖼️</span>
+                    <span>🖼️</span>
                     <span>Photos &amp; videos</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openFilePicker("audio/*")}
-                    className="flex items-center gap-3 px-4 py-2.5 text-sm text-white/90 hover:bg-white/10 text-left transition-colors"
+                    className="wa-dropdown-item"
                   >
-                    <span className="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-sm">🎧</span>
+                    <span>🎧</span>
                     <span>Audio</span>
                   </button>
                 </div>
               )}
-              <form className="message-composer" onSubmit={(event) => { event.preventDefault(); setAttachMenuOpen(false); handleSend(); }}>
+
+              <form
+                className="wa-composer-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handleSend();
+                }}
+              >
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -639,44 +1182,79 @@ export default function Dashboard() {
                   onChange={handleFileSelect}
                   style={{ display: "none" }}
                 />
+
                 <button
                   type="button"
-                  onClick={() => setAttachMenuOpen((prev) => !prev)}
+                  className={`wa-icon-btn${emojiPickerOpen ? " active" : ""}`}
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    setEmojiPickerOpen((prev) => !prev);
+                  }}
                   disabled={sending || recording}
-                  title="Attach"
-                  aria-label="Attach file"
-                  className="text-white/60 hover:text-white transition-colors px-1.5"
+                  aria-label="Emoji picker"
+                  title="Emoji"
                 >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                  </svg>
+                  <ChatIcon name="smile" size={22} />
                 </button>
-                <input type="text" value={input} onChange={(event) => setInput(event.target.value)}
-                  disabled={sending || recording} aria-label="Message" placeholder={recording ? "Recording voice message..." : "Type a message"} />
+
+                <button
+                  type="button"
+                  className={`wa-icon-btn${attachMenuOpen ? " active" : ""}`}
+                  onClick={() => {
+                    setEmojiPickerOpen(false);
+                    setAttachMenuOpen((prev) => !prev);
+                  }}
+                  disabled={sending || recording}
+                  aria-label="Attach file"
+                  title="Attach"
+                >
+                  <ChatIcon name="plus" size={22} />
+                </button>
+
+                <div className="wa-composer-input-wrap">
+                  <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    className="wa-composer-textarea"
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    disabled={sending || recording}
+                    aria-label="Type a message"
+                    placeholder={recording ? "Recording voice message..." : "Type a message"}
+                  />
+                </div>
+
                 {input.trim() ? (
-                  <button type="submit" disabled={sending} aria-label={sending ? "Sending message" : "Send message"}>
-                    <ChatIcon name="send" size={21} />
+                  <button
+                    type="submit"
+                    className="wa-send-btn ready"
+                    disabled={sending}
+                    aria-label="Send message"
+                    title="Send"
+                  >
+                    <ChatIcon name="send" size={22} />
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={toggleRecording}
                     disabled={sending}
-                    title={recording ? "Stop & send voice message" : "Record voice message"}
-                    aria-label={recording ? "Stop recording" : "Record voice message"}
-                    className={recording ? "text-red-500 animate-pulse" : "text-white/70 hover:text-white"}
+                    className={`wa-send-btn${recording ? " recording" : ""}`}
+                    aria-label={recording ? "Stop & send voice message" : "Record voice message"}
+                    title={recording ? "Stop & send" : "Voice message"}
                   >
                     {recording ? (
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="6" y="6" width="12" height="12" rx="2" />
                       </svg>
                     ) : (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                        <line x1="12" y1="19" x2="12" y2="23" />
-                        <line x1="8" y1="23" x2="16" y2="23" />
-                      </svg>
+                      <ChatIcon name="mic" size={22} />
                     )}
                   </button>
                 )}
