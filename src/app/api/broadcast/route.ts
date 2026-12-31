@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { supabase } from "@/lib/supabase";
-import { sendWhatsAppMessage, sendWhatsAppTemplate } from "@/lib/whatsapp";
+import {
+  getWhatsAppTemplateText,
+  sendWhatsAppMessage,
+  sendWhatsAppTemplate,
+} from "@/lib/whatsapp";
 
 interface RecipientInput {
   phone: string;
@@ -60,6 +64,16 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const resolvedTemplateBody =
+      type === "template"
+        ? templateBody?.trim() ||
+          (await getWhatsAppTemplateText(
+            templateName.trim(),
+            languageCode.trim()
+          )) ||
+          ""
+        : "";
 
     const results: Array<{
       phone: string;
@@ -143,7 +157,7 @@ export async function POST(request: NextRequest) {
           // Record outbound message in DB
           const messageContent =
             type === "template"
-              ? templateBody?.trim() || `[Template: ${templateName.trim()}]`
+              ? resolvedTemplateBody || `[Template: ${templateName.trim()}]`
               : textBody!.trim();
 
           await supabase.from("messages").insert({
