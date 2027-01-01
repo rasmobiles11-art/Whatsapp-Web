@@ -599,7 +599,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
 .wa-back-btn {
@@ -1222,6 +1224,21 @@
   }
   .wa-takeover-label {
     display: none;
+  }
+  .wa-chat-header {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .wa-chat-contact {
+    gap: 8px;
+  }
+  .wa-chat-header .wa-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .wa-takeover-btn {
+    padding: 0 9px;
+    margin-right: 0;
   }
   .wa-info-panel {
     position: fixed;

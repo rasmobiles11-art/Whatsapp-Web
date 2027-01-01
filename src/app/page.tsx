@@ -1102,30 +1102,6 @@ export default function Dashboard() {
 
                 <button
                   type="button"
-                  className="wa-icon-btn"
-                  onClick={() =>
-                    showToastMessage(`Voice call (${formatPhone(selected.phone)}) — use WhatsApp mobile for calls`)
-                  }
-                  aria-label="Voice call"
-                  title="Voice call"
-                >
-                  <ChatIcon name="phone" size={18} />
-                </button>
-
-                <button
-                  type="button"
-                  className="wa-icon-btn"
-                  onClick={() =>
-                    showToastMessage(`Video call (${formatPhone(selected.phone)}) — use WhatsApp mobile for calls`)
-                  }
-                  aria-label="Video call"
-                  title="Video call"
-                >
-                  <ChatIcon name="video" size={19} />
-                </button>
-
-                <button
-                  type="button"
                   className={`wa-icon-btn${convoSearchOpen ? " active" : ""}`}
                   onClick={() => {
                     setConvoSearchOpen((prev) => !prev);
